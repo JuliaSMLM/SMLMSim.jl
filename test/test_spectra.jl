@@ -161,9 +161,10 @@ err === nothing && error("a render whose PSF failed returned a cube")
 (err isa CompositeException && first(err.exceptions) isa TaskFailedException &&
  first(err.exceptions).task.result isa DomainError) ||
     error("the failure does not carry the PSF's own error: $(typeof(err))")
-# With one PSF a failure is an error too, in whatever form the pixel integration reports it
-single_failed = try gen_spectral_images(failing, species...; wavelength_edges=edges, threaded=true); false catch; true end
-single_failed || error("a render whose one PSF failed returned a cube")
+# With one PSF a failure is an error too, and the PSF's own error can be reached
+single = try gen_spectral_images(failing, species...; wavelength_edges=edges, threaded=true); nothing catch e; e end
+single === nothing && error("a render whose one PSF failed returned a cube")
+occursin("this PSF fails", sprint(showerror, single)) || error("one failing PSF: its error is not shown: $(typeof(single))")
 
 # Whatever is thrown, a failed render does not return a cube
 struct ThrowsNothing <: MicroscopePSFs.AbstractPSF end
@@ -267,6 +268,12 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
         tiny = TabulatedSpectrum(wavelength=[0.5, 0.6, 0.7], intensity=[1, 3, 1] .* big"1e-324")
         @test emission_fraction(tiny, 0.55, 0.65) ≈ emission_fraction(TabulatedSpectrum([0.5, 0.6, 0.7], [1, 3, 1]), 0.55, 0.65)
         @test emission_fraction(tiny, 0.55, 0.65) ≈ 0.625
+        # nor does their number type: a weak tail in Float16 values is kept
+        half = TabulatedSpectrum(wavelength=[0.5, 0.5625, 0.625, 0.6875], intensity=Float16[16384, 0, 2.0^-12, 2.0^-12])
+        same = TabulatedSpectrum(wavelength=[0.5, 0.5625, 0.625, 0.6875], intensity=[16384, 0, 2.0^-12, 2.0^-12])
+        @test half.intensity == same.intensity
+        @test TabulatedSpectrum([0.5, 0.6, 0.7], Float32[1, 3, 1]).intensity == TabulatedSpectrum([0.5, 0.6, 0.7], [1, 3, 1]).intensity
+        @test emission_fraction(half, 0.625, 0.6875) ≈ 2.9802321e-8 rtol = 1e-6
         # Very large intensity values still normalize
         huge = TabulatedSpectrum(wavelength=[0.5, 0.6], intensity=[1e308, 1e308])
         @test emission_fraction(huge, 0.5, 0.55) ≈ 0.5
@@ -327,12 +334,18 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
     end
 
     @testset "names" begin
-        # From the package and from its Core module; Core exports nothing else new
         new_names = [:AbstractEmissionSpectrum, :GaussianSpectrum, :TabulatedSpectrum, :emission_fraction,
                      :bin_fractions, :emission_spectrum, :spectral_photons]
         @test all(in(names(SMLMSim)), vcat(new_names, [:gen_spectral_images, :SpectralImageInfo]))
-        @test all(in(names(SMLMSim.Core)), new_names)
-        @test !(:AbstractLabeling in names(SMLMSim.Core))   # as before this change
+        # The Core module exports the seven as well, and nothing else new. This is the list of its
+        # exports before the spectra; a name added to Core on purpose is added here too.
+        core_before = [
+        :CTMC, :Core, :GenericFluor, :Line2D, :Line3D, :Molecule, :Nanoruler2D, :Nanoruler3D, :Nmer2D,
+        :Nmer3D, :Pattern, :Pattern2D, :Pattern3D, :SMLMSimParams, :compute_equilibrium_distribution,
+        :export, :get_next, :get_num_tracks, :get_state, :get_track, :get_tracks, :intensity_trace,
+        :kinetic_model, :rotate!, :sample_discrete, :uniform2D, :uniform3D
+        ]
+        @test sort(names(SMLMSim.Core)) == sort(vcat(core_before, new_names))
     end
 
     @testset "the spectrum on a fluorophore" begin
@@ -527,13 +540,20 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
             # The function gets the exact center of a bin whatever the edges' number type
             got = Float64[]
             gen_spectral_images(λ -> (push!(got, λ); psf), a => g; wavelength_edges=Float32[0.5, nextfloat(0.5f0), 0.75])
-            @test got ≈ [(0.5 + Float64(nextfloat(0.5f0))) / 2, (Float64(nextfloat(0.5f0)) + 0.75) / 2] rtol = 1e-15
+            @test got == [(0.5 + Float64(nextfloat(0.5f0))) / 2, (Float64(nextfloat(0.5f0)) + 0.75) / 2]
             @test 0.5 < got[1] < Float64(nextfloat(0.5f0)) < got[2] < 0.75
             # Rational edges: the center is computed exactly before it becomes a Float64
             got = Float64[]
             gen_spectral_images(λ -> (push!(got, λ); psf), a => g; wavelength_edges=[531 // 1000, 532 // 1000])
             @test got == [0.5315]
+            # in any rational or integer type, without overflow, rounded once
+            center_of(e) = (c = Float64[]; gen_spectral_images(λ -> (push!(c, λ); psf), a => LineSpectrum(Float64(e[1])); wavelength_edges=e); only(c))
+            @test center_of([1 // 2, 501 // 1000 + 1 // 10^16]) == 0.5005000000000001
+            @test center_of(Rational{Int16}[53 // 100, 532 // 999]) == Float64((big(53) // 100 + big(532) // 999) / 2)
+            @test center_of([2^53 + 1, 2^53 + 3]) == 2.0^53 + 2
+            @test center_of(Float32[0.5, 0.75]) == 0.625
             @test_throws ArgumentError gen_spectral_images(psf, a => g; wavelength_edges=[big"1e400", big"2e400"])
+            @test_throws ArgumentError gen_spectral_images(psf, a => g; wavelength_edges=[big"1e-400", big"2e-400"])
             # A new PSF for every bin still renders correctly, one render per bin
             _, info = gen_spectral_images(λ -> GaussianPSF(0.2 * λ), a; wavelength_edges=edges)
             @test info.n_psfs == 7
@@ -706,6 +726,10 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
             @test all(k -> c[:, :, k, :] == fa[k] .* first(gen_images(a64, psf)) .+ fb[k] .* first(gen_images(b32, psf)), 1:7)
             c, _ = gen_spectral_images(psf, sp_smld(empty(a.emitters), cam32; n_frames=3) => g, a64 => g; wavelength_edges=edges)
             @test all(k -> c[:, :, k, :] == fa[k] .* first(gen_images(a64, psf)), 1:7)
+            # A render that fails makes the call throw, with several PSFs too, whatever the thread count
+            bad = λ -> λ < 0.6 ? psf : WrongShape()
+            failed = try gen_spectral_images(bad, a; wavelength_edges=edges); nothing catch e; e end
+            @test failed !== nothing && occursin("DimensionMismatch", sprint(showerror, failed))
             # A PSF type whose pixel integration returns the wrong shape is refused
             @test_throws DimensionMismatch gen_spectral_images(WrongShape(), a; wavelength_edges=edges)
             # A species whose spectrum misses the bins adds nothing

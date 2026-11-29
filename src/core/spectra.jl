@@ -125,9 +125,9 @@ struct TabulatedSpectrum <: AbstractEmissionSpectrum
             throw(ArgumentError("intensities must be finite and not negative"))
         peak = maximum(intensity)
         peak > 0 || throw(ArgumentError("the spectrum must have a positive area: every intensity is 0"))
-        # Scaled to the peak in the numbers given, before they become Float64: the units of the
-        # intensities, however large or small, then do not matter
-        v = collect(Float64, intensity ./ peak)
+        # Scaled to the peak in arbitrary precision, before they become Float64: the units of the
+        # intensities, however large or small, then do not matter, nor does their number type
+        v = Float64[Float64(big(x) / big(peak)) for x in intensity]
         area = sum((w[i+1] - w[i]) * (v[i] + v[i+1]) / 2 for i in 1:n-1)
         isfinite(area) && area > 0 ||
             throw(ArgumentError("the spectrum must have a positive, finite area"))
@@ -238,7 +238,7 @@ function _spectrum_of(smld::SMLD, spectrum)
     # cannot be told from the data set, so a joined one always has its spectrum given.
     hasproperty(smld, :metadata) &&
         (haskey(smld.metadata, "concatenated_from") || haskey(smld.metadata, "merged_from")) &&
-        throw(ArgumentError("the data set was joined from several (cat_smld or merge_smld), and its recorded emission spectrum may be that of the first one alone: give the spectrum (`smld => spectrum`, or `spectrum=`), or keep one data set per species"))
+        throw(ArgumentError("the data set was joined from several (cat_smld or merge_smld), and its recorded emission spectrum may be that of the first one alone: give the spectrum (`spectrum=` to spectral_photons, `smld => spectrum` to gen_spectral_images), or keep one data set per species"))
     return s
 end
 

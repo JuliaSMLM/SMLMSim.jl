@@ -630,7 +630,7 @@ support=Inf
 
 # 2. Real number: Use the square region of this half-width around each emitter
 # Typically 3-5× the PSF width is sufficient for accuracy with better performance
-support=1.0  # 1.0 µm radius around each emitter
+support=1.0  # 1.0 µm to each side of each emitter
 
 # 3. Tuple (xmin, xmax, ymin, ymax): Explicit region in microns
 support=(4.0, 6.0, 4.0, 6.0)  # Only compute PSF within this region

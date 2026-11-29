@@ -7,13 +7,9 @@ _sample_smld(s::Pair) = first(s)
 _sample_spectrum(s::SMLD) = _spectrum_of(s, nothing)
 _sample_spectrum(s::Pair) = last(s)
 
-# The center of a bin as a Float64, computed in the edges' own numbers where those are exact
-# (rationals, integers) or wider than Float64, and in Float64 for narrower floats
-function _bin_center(lo::AbstractFloat, hi::AbstractFloat)
-    T = promote_type(typeof(lo), typeof(hi), Float64)
-    return Float64(T(lo) + (T(hi) - T(lo)) / 2)
-end
-_bin_center(lo::Real, hi::Real) = Float64(lo + (hi - lo) / 2)
+# The center of a bin as a Float64: the midpoint in arbitrary precision (exact for rational
+# and integer edges, and free of overflow), rounded once
+_bin_center(lo::Real, hi::Real) = Float64((big(lo) + big(hi)) / 2)
 
 # The PSF of each wavelength bin: the distinct PSFs, and for each bin the index of its PSF.
 # Bins whose PSF is the same object (===) share one render.
@@ -128,9 +124,9 @@ are added; apply an instrument's own optics to the cube, then `poisson_noise` or
   renders at once). A PSF type whose evaluation or pixel integration writes to storage shared
   between calls (its own, shared by several PSF objects, or kept by the type) needs
   `threaded=false`, even if it works in `gen_images` with threads. With only two or three
-  different PSFs, at most that many threads work. With several PSFs, a failure in a render
-  arrives as a `CompositeException` of `TaskFailedException`s, each holding the original error
-  and where it was thrown; with one PSF, as the pixel integration reports it.
+  different PSFs, at most that many threads work. A render that fails makes the call throw; an
+  error raised on another thread may arrive wrapped, as a `CompositeException` of
+  `TaskFailedException`s that hold the original error and where it was thrown.
 
 # Returns
 - `cube`: expected photons, dimensions `[height, width, n_bins, n_frames]`. It holds that many
@@ -139,8 +135,8 @@ are added; apply an instrument's own optics to the cube, then `poisson_noise` or
   in the bin, summed over the species that hold at least `min_fraction` of their photons in the
   bin: exactly when that image is computed in `Float64`, and to `Float32` rounding when the
   records are `Float32` (`gen_images` rounds its image to the records' type; the cube does not).
-  This is for records of one number type; a data set that mixes them is rendered, in `Float64`,
-  without that comparison.
+  This is for records of one number type; a data set that mixes them is rendered without that
+  comparison, at the precision the pixel integration gives its records.
 - `info`: [`SpectralImageInfo`](@ref)
 
 # Example
@@ -193,8 +189,8 @@ function gen_spectral_images(psf, samples::SpectralSample...;
     n_bins = length(wavelength_edges) - 1
     i0 = firstindex(wavelength_edges)
     centers = Float64[_bin_center(wavelength_edges[i0+k-1], wavelength_edges[i0+k]) for k in 1:n_bins]
-    all(isfinite, centers) ||
-        throw(ArgumentError("a wavelength bin's center is not finite as a Float64"))
+    all(c -> isfinite(c) && c > 0, centers) ||
+        throw(ArgumentError("a wavelength bin's center is not finite and positive as a Float64"))
     psfs, psf_index = _bin_psfs(psf, centers)
 
     if frames === nothing
