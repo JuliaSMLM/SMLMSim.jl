@@ -56,9 +56,9 @@ without.
 green_dye = GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=green)   # on about 90%
 emission_spectrum(green_dye)   # the spectrum
 
-# A fluorophore with any rate matrix: on, off and bleached states
-Q = [-60.0 10.0 50.0; 1.0 -1.0 0.0; 0.0 0.0 0.0]
-bleaching_dye = GenericFluor(photons=1e4, q=Q, spectrum=green)
+# A fluorophore with any rate matrix: on, a short off state and a long-lived dark state
+Q = [-60.0 50.0 10.0; 5.0 -5.0 0.0; 0.1 0.0 -0.1]
+three_state_dye = GenericFluor(photons=1e4, q=Q, spectrum=green)
 ```
 
 ## Species and Samples
@@ -177,11 +177,11 @@ edges at 0 whatever the ranges; only explicit edges place a camera.)
 Time grows with the number of emitters within `support` of the pixel grid, the number of
 different PSFs and the number of pixels. For a strip of 8 by 512 pixels with 541 wavelength
 bins, 4 species, 10,000 emitters in the field and 13 different PSFs, one call with
-`support=1.0` takes about 0.09 s on one thread and 0.04 s on 8 threads of a 32-thread
-workstation.
+`support=1.0` takes several hundredths of a second on one thread of a workstation, and about
+half that on 8 threads.
 
 With `threaded=true` and several different PSFs, the PSFs are rendered at the same time, each
-PSF object by one thread. This asks more of a PSF type than `gen_images` does, which never runs
+PSF object in one render at a time. This asks more of a PSF type than `gen_images` does, which never runs
 two pixel integrations at once: a PSF type of your own whose evaluation or pixel integration
 writes to storage shared between calls needs `threaded=false`. The PSFs of MicroscopePSFs need
 nothing.

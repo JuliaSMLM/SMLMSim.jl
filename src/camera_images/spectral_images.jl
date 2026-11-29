@@ -127,8 +127,8 @@ instrument's own optics to the cube, then `poisson_noise` or `scmos_noise`.
   of their photons there. The cube is computed in `Float64`; `gen_images` rounds its image
   to the records' number type.
 - With `threaded=true` and several different PSFs, the PSFs are rendered at the same time,
-  each PSF object by one thread, and the result is the same as without for the PSFs of
-  MicroscopePSFs. A PSF type that writes to storage shared between calls (its own, shared
+  each PSF object in one render at a time, and the result is the same as without for the
+  PSFs of MicroscopePSFs. A PSF type that writes to storage shared between calls (its own, shared
   by several PSF objects, or kept by the type) needs `threaded=false`. An error raised on
   another thread may arrive wrapped in a `CompositeException`.
 - The cube holds `height * width * n_bins * n_frames` values: with many bins, choose
@@ -172,17 +172,17 @@ function gen_spectral_images(psf, samples::SpectralSample...;
     0 <= min_fraction <= 1 ||
         throw(ArgumentError("min_fraction must be between 0 and 1, got $min_fraction"))
     edges = _wavelength_edges(wavelength_edges)
-    return _spectral_cube(psf, samples, edges, Float64(min_fraction), camera, dataset,
-                          frames, support, sampling, threaded)
+    return _spectral_cube(psf, samples, edges, min_fraction, camera, dataset, frames,
+                          support, sampling, threaded)
 end
 
 # The render itself. Compiled once, not again for every PSF function and every combination
 # of sample, camera, frame and support types: the work is done in the functions called from
 # here, which are compiled for their own types.
-function _spectral_cube(psf, samples::Tuple, edges::Vector{Float64}, min_fraction::Float64,
+function _spectral_cube(psf, samples::Tuple, edges::Vector{Float64}, min_fraction::Real,
                         camera, dataset::Int, frames, support, sampling::Int,
                         threaded::Bool)
-    @nospecialize psf samples camera frames support
+    @nospecialize psf samples min_fraction camera frames support
     start_time = time_ns()
 
     smlds = map(first, samples)
@@ -198,7 +198,7 @@ function _spectral_cube(psf, samples::Tuple, edges::Vector{Float64}, min_fractio
 
     # Each species' share of its photons in each bin, and each bin's center (halving first
     # cannot overflow, and the sum is the midpoint rounded once)
-    fractions = [bin_fractions(_sample_spectrum(s), edges) for s in samples]
+    fractions = [_bin_fractions(_sample_spectrum(s), edges) for s in samples]
     n_bins = length(edges) - 1
     centers = Float64[edges[k] / 2 + edges[k+1] / 2 for k in 1:n_bins]
     psfs, psf_index = _bin_psfs(psf, centers)

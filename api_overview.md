@@ -233,7 +233,7 @@ change blinking or photon counts.
 
 ```julia
 GenericFluor(photons=1e4, k_off=50.0, k_on=1e-2)
-GenericFluor(photons=1e4, q=[-60.0 10.0 50.0; 1.0 -1.0 0.0; 0.0 0.0 0.0])   # on, off, bleached
+GenericFluor(photons=1e4, q=[-60.0 50.0 10.0; 5.0 -5.0 0.0; 0.1 0.0 -0.1])   # on, off, dark
 GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=GaussianSpectrum(center=0.52, fwhm=0.035))
 ```
 

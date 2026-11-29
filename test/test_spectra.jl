@@ -28,11 +28,20 @@ struct BareSMLD{E} <: SMLMSim.SMLMData.SMLD
     n_datasets::Int
 end
 
+# An array indexed from 0, as an offset array of another package is
+struct ZeroBased{T,N} <: AbstractArray{T,N}
+    values::Array{T,N}
+end
+Base.size(z::ZeroBased) = size(z.values)
+Base.axes(z::ZeroBased) = map(n -> 0:(n-1), size(z.values))
+Base.getindex(z::ZeroBased{T,N}, i::Vararg{Int,N}) where {T,N} = z.values[(i .+ 1)...]
+
 struct PlainDye <: Molecule end
 struct LampDye <: Molecule end
 SMLMSim.emission_spectrum(::LampDye) = LineSpectrum(0.605)
 end
-using .OutsideSpectra: LineSpectrum, Greedy, Negative, PlainDye, LampDye, BareSMLD
+using .OutsideSpectra:
+    LineSpectrum, Greedy, Negative, PlainDye, LampDye, BareSMLD, ZeroBased
 
 # PSFs that watch how they are used. Each takes over the pixel integration that
 # gen_spectral_images calls.
@@ -315,6 +324,8 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
         @test sum(bin_fractions(g, [0.58, 0.59, 0.6, 0.62])) ≈
               only(bin_fractions(g, [0.58, 0.62]))
         # Edges are used as Float64, whatever type or indexing they come in
+        from_zero = ZeroBased([0.5, 0.6, 0.7])
+        @test bin_fractions(g, from_zero) == bin_fractions(g, [0.5, 0.6, 0.7])
         @test bin_fractions(g, view(collect(edges), 40:42)) ≈ f[40:41]
         @test bin_fractions(g, [1 // 2, 3 // 5, 7 // 10]) ==
               bin_fractions(g, [0.5, 0.6, 0.7])
@@ -402,6 +413,14 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
         @test_throws ArgumentError GenericFluor(q = three, k_off = 10.0)
         @test_throws ArgumentError GenericFluor(q = three, k_on = 1.0)
         @test_throws ArgumentError GenericFluor(q = [-1.0 1.0 0.0; 1.0 -1.0 0.0])
+        # A matrix of mixed number types, or indexed from 0, gives one dense floating type
+        mixed = GenericFluor(q = Real[-1.0f0 1.0f0; 1.0 -1.0])
+        @test mixed.q isa Matrix{Float64} && mixed.q == [-1.0 1.0; 1.0 -1.0]
+        @test length(intensity_trace(mixed, 5, 10.0; state1 = 1)) == 5
+        @test GenericFluor(q = ZeroBased([-1 1; 2 -2])).q == [-1.0 1.0; 2.0 -2.0]
+        # A rate that is given must be a number, as before the q keyword
+        @test_throws TypeError GenericFluor(k_on = nothing)
+        @test_throws TypeError GenericFluor(q = three, k_off = nothing)
         # The two-rate keywords are unchanged
         @test GenericFluor(k_off = 10).q == [-10.0 10.0; 1e-2 -1e-2]
         @test GenericFluor().q == [-50.0 50.0; 1e-2 -1e-2]
@@ -512,6 +531,12 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
                 sp_message(() -> cube_of(psf, a => GenericFluor())))
             # A data set alone is not a sample
             @test_throws MethodError cube_of(psf, a)
+            # Samples kept in a vector, where pairs of different kinds are held as
+            # Pair{..., Any}, and splatted
+            listed = [a => g, b => sp_on(r)]
+            @test listed isa Vector{<:Pair{<:Any,Any}} && cube_of(psf, listed...) == cube
+            @test spectral_photons(listed[2], edges) == spectral_photons(b => r, edges)
+            @test occursin("paired with", sp_message(() -> cube_of(psf, a => 0.6)))
             # A species whose spectrum misses the bins adds nothing
             @test cube_of(psf, a => g, b => LineSpectrum(0.9)) == cube_of(psf, a => g)
         end
@@ -596,6 +621,14 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
                 iszero,
                 cube_of(psf, a => g; min_fraction = nextfloat(fa[3]))[:, :, 3, :],
             )
+            # The cut is compared as given: one just above a bin's fraction, in a wider
+            # number type, still leaves the bin empty
+            flat = TabulatedSpectrum(wavelength = [0.5, 0.75], intensity = [1, 1])
+            halves = [0.5, 0.625, 0.75]
+            @test bin_fractions(flat, halves) == [0.5, 0.5]
+            just_above = nextfloat(BigFloat(0.5))
+            cut(m) = sp_cube(psf, a => flat; wavelength_edges = halves, min_fraction = m)
+            @test all(iszero, cut(just_above)) && sum(cut(0.5)) > 0
             # A larger cut drops more
             cube = cube_of(psf, a => g; min_fraction = 0.1)
             @test [any(!iszero, cube[:, :, k, :]) for k in 1:7] == (fa .>= 0.1)

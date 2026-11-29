@@ -40,8 +40,8 @@ fluor = GenericFluor(; photons=1e5, k_off=10.0, k_on=1e-1)
 # Give it an emission spectrum
 fluor = GenericFluor(; photons=1e5, spectrum=GaussianSpectrum(center=0.67, fwhm=0.04))
 
-# Any rate matrix by keyword: on, off and bleached states
-Q = [-60.0 10.0 50.0; 1.0 -1.0 0.0; 0.0 0.0 0.0]
+# Any rate matrix by keyword: on, a short off state and a long-lived dark state
+Q = [-60.0 50.0 10.0; 5.0 -5.0 0.0; 0.1 0.0 -0.1]
 fluor = GenericFluor(; photons=1e5, q=Q, spectrum=GaussianSpectrum(center=0.67, fwhm=0.04))
 ```
 """
@@ -57,6 +57,24 @@ GenericFluor(γ, q) = GenericFluor(γ, q, nothing)
 
 emission_spectrum(::Molecule) = nothing
 emission_spectrum(fluor::GenericFluor) = fluor.spectrum
+
+# The default of the keywords k_off and k_on, so that the constructor can tell a rate that
+# was given from one that was not
+struct _RateNotGiven end
+
+# A rate matrix as the dense matrix of one floating point type that the kinetic model needs,
+# from any square matrix of reals (mixed number types, any indexing)
+function _rate_matrix(q::AbstractMatrix{<:Real})
+    n = size(q, 1)
+    n == size(q, 2) && n >= 1 ||
+        throw(ArgumentError("the rate matrix q must be square, got size $(size(q))"))
+    T = float(mapreduce(typeof, promote_type, q))
+    out = Matrix{T}(undef, n, n)
+    for (k, rate) in enumerate(q)
+        out[k] = rate
+    end
+    return out
+end
 
 
 """
@@ -89,21 +107,19 @@ For typical dSTORM, k_on << k_off gives low duty cycle (mostly dark, brief blink
 """
 function GenericFluor(;
     photons::Real=1e5,
-    k_off::Union{Nothing,Real}=nothing,
-    k_on::Union{Nothing,Real}=nothing,
+    k_off::Union{_RateNotGiven,Real}=_RateNotGiven(),
+    k_on::Union{_RateNotGiven,Real}=_RateNotGiven(),
     q::Union{Nothing,AbstractMatrix{<:Real}}=nothing,
     spectrum::Union{Nothing,AbstractEmissionSpectrum}=nothing
 )
     photons = photons isa AbstractFloat ? photons : Float64(photons)
     if q !== nothing
-        k_off === nothing && k_on === nothing ||
+        k_off isa _RateNotGiven && k_on isa _RateNotGiven ||
             throw(ArgumentError("give the rate matrix q, or k_off and k_on, not both"))
-        size(q, 1) == size(q, 2) ||
-            throw(ArgumentError("the rate matrix q must be square, got size $(size(q))"))
-        return GenericFluor(photons, Matrix(float.(q)), spectrum)
+        return GenericFluor(photons, _rate_matrix(q), spectrum)
     end
-    k_off = k_off === nothing ? 50.0 : k_off isa AbstractFloat ? k_off : Float64(k_off)
-    k_on = k_on === nothing ? 1e-2 : k_on isa AbstractFloat ? k_on : Float64(k_on)
+    k_off = k_off isa _RateNotGiven ? 50.0 : k_off isa AbstractFloat ? k_off : Float64(k_off)
+    k_on = k_on isa _RateNotGiven ? 1e-2 : k_on isa AbstractFloat ? k_on : Float64(k_on)
     # Create rate matrix for 2-state system
     q2 = [-k_off k_off; k_on -k_on]
 

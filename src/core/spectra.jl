@@ -60,6 +60,15 @@ julia> emission_fraction(green, -Inf, Inf)
 """
 function emission_fraction end
 
+# A vector of Float64 with indices from 1, whatever the number type and indexing of `values`
+function _float_vector(values::AbstractVector{<:Real})
+    out = Vector{Float64}(undef, length(values))
+    for (i, x) in enumerate(values)
+        out[i] = x
+    end
+    return out
+end
+
 function _check_band(lo::Real, hi::Real)
     lo <= hi ||
         throw(ArgumentError("a wavelength band needs lo <= hi (μm), got lo = $lo, " *
@@ -158,8 +167,8 @@ struct TabulatedSpectrum <: AbstractEmissionSpectrum
                                 "$n and $(length(intensity))"))
         n >= 2 ||
             throw(ArgumentError("a tabulated spectrum needs at least 2 samples, got $n"))
-        w = collect(Float64, wavelength)
-        v = collect(Float64, intensity)
+        w = _float_vector(wavelength)
+        v = _float_vector(intensity)
         all(isfinite, w) && w[1] > 0 ||
             throw(ArgumentError("wavelengths must be finite and positive as Float64 (μm)"))
         all(i -> w[i] < w[i+1], 1:n-1) ||
@@ -224,7 +233,7 @@ end
 
 # Wavelength bin edges as the Float64 values every function works in, checked
 function _wavelength_edges(edges::AbstractVector{<:Real})
-    e = collect(Float64, edges)
+    e = _float_vector(edges)
     length(e) >= 2 ||
         throw(ArgumentError("wavelength edges need at least 2 values, got $(length(e))"))
     all(isfinite, e) && first(e) > 0 ||
@@ -255,8 +264,11 @@ julia> bin_fractions(s, [0.25, 0.75, 0.875, 1.25])
  0.125
 ```
 """
-function bin_fractions(spectrum::AbstractEmissionSpectrum, edges::AbstractVector{<:Real})
-    e = _wavelength_edges(edges)
+bin_fractions(spectrum::AbstractEmissionSpectrum, edges::AbstractVector{<:Real}) =
+    _bin_fractions(spectrum, _wavelength_edges(edges))
+
+# The fractions for edges already converted and checked by _wavelength_edges
+function _bin_fractions(spectrum::AbstractEmissionSpectrum, e::Vector{Float64})
     f = Float64[emission_fraction(spectrum, e[k], e[k+1]) for k in 1:length(e)-1]
     all(x -> isfinite(x) && x >= 0, f) ||
         throw(ArgumentError("emission_fraction of $(typeof(spectrum)) returned a value " *
