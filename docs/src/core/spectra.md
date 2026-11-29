@@ -89,8 +89,9 @@ smld_green, smld_red = info_green.smld_model, info_red.smld_model
 ```
 
 Keep the species apart. SMLMData's `cat_smld` and `merge_smld` keep the first data set's
-metadata, so a data set joined from two species records only the first one's spectrum;
-`spectral_photons` and `gen_spectral_images` refuse such a data set unless the spectrum is given.
+metadata, so a data set joined from two species can record only the first one's spectrum.
+`spectral_photons` and `gen_spectral_images` take the spectrum of a joined data set only when it
+is given (`smld => spectrum`).
 
 ## The Cube: Pixels by Wavelength
 
@@ -105,7 +106,8 @@ edges = range(0.48, 0.75; length=28)
 cube, info = gen_spectral_images(GaussianPSF(0.13), smld_green, smld_red; wavelength_edges=edges)
 
 size(cube)               # (64, 64, 27, 10)
-sum(cube; dims=3)        # summed over wavelength: the ordinary image, less the light outside the bins
+sum(cube; dims=3)        # summed over wavelength: the ordinary image, less the light outside
+                         # the bins and in bins cut by min_fraction (see below)
 info.n_photons_total     # photons of the selected records, at all wavelengths
 ```
 
@@ -155,8 +157,8 @@ To render a strip of a simulated field, simulate on the whole field and give the
 
 ```julia
 field = IdealCamera(512, 512, 0.1)                 # 51.2 μm square
-_, info_f = simulate(StaticSMLMConfig(density=2.0, nframes=1);
-                     molecule=GenericFluor(photons=1e4, spectrum=green), camera=field)
+bright = GenericFluor(photons=1e4, k_off=1.0, k_on=100.0, spectrum=green)   # on nearly all the time
+_, info_f = simulate(StaticSMLMConfig(density=2.0, nframes=1); molecule=bright, camera=field)
 
 # 8 rows by 512 columns, starting 20 μm up the field
 strip = IdealCamera(collect(field.pixel_edges_x), collect(20.0:0.1:20.8))
@@ -175,7 +177,9 @@ whatever the ranges; only explicit edges place a camera.)
 For a strip of 8 by 512 pixels with 541 wavelength bins, 4 species, 10,000 emitters of which
 about 370 are within `support=1.0` of the strip, and 13 different PSFs, one call takes about
 0.06 s on one thread and 0.04 s on 8 threads of a 32-thread workstation. With `threaded=true`
-the different PSFs are rendered at the same time; no PSF object is used by two renders at once. Time grows with the
+the different PSFs are rendered at the same time; no PSF object is used by two renders at once.
+A PSF type of your own that keeps working storage must be safe to evaluate from several threads,
+as `gen_images` also requires; otherwise pass `threaded=false`. Time grows with the
 number of emitters in reach, the number of different PSFs and the number of pixels.
 
 ## Writing Your Own Spectrum

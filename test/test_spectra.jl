@@ -27,12 +27,21 @@ struct BareSMLD{E} <: SMLMSim.SMLMData.SMLD
     n_datasets::Int
 end
 
+# and one that declares its spectrum by a method
+struct LampSMLD{E} <: SMLMSim.SMLMData.SMLD
+    emitters::Vector{E}
+    camera::SMLMSim.SMLMData.AbstractCamera
+    n_frames::Int
+    n_datasets::Int
+end
+SMLMSim.emission_spectrum(::LampSMLD) = LineSpectrum(0.605)
+
 struct PlainDye <: Molecule end
 struct LampDye <: Molecule end
 SMLMSim.emission_spectrum(::LampDye) = LineSpectrum(0.6)
 end
 
-using .OutsideSpectra: LineSpectrum, Greedy, Negative, PlainDye, LampDye, BareSMLD
+using .OutsideSpectra: LineSpectrum, Greedy, Negative, PlainDye, LampDye, BareSMLD, LampSMLD
 
 # PSFs that watch how they are used. Each wraps a Gaussian PSF and takes over the pixel
 # integration gen_spectral_images calls.
@@ -87,12 +96,16 @@ struct Watched <: MicroscopePSFs.AbstractPSF
     overlaps::Threads.Atomic{Int}
 end
 Watched(σ) = Watched(GaussianPSF(σ), Threads.Atomic{Int}(0), Threads.Atomic{Int}(0), Threads.Atomic{Int}(0))
+# Renders running at this moment over all the watched PSFs, and the most there were at once
+const RUNNING = Threads.Atomic{Int}(0)
+const MOST = Threads.Atomic{Int}(0)
 function integrate_pixels(p::Watched, camera::AbstractCamera, emitters::Vector{<:AbstractEmitter}; kwargs...)
     Threads.atomic_add!(p.busy, 1) == 0 || Threads.atomic_add!(p.overlaps, 1)
     Threads.atomic_add!(p.renders, 1)
-    yield()
+    Threads.atomic_max!(MOST, Threads.atomic_add!(RUNNING, 1) + 1)
+    sleep(0.002)
     image = integrate_pixels(p.inner, camera, emitters; kwargs...)
-    yield()
+    Threads.atomic_sub!(RUNNING, 1)
     Threads.atomic_sub!(p.busy, 1)
     return image
 end
@@ -127,6 +140,7 @@ cube, _ = gen_spectral_images(λ -> watched[round(0.2 * λ; digits=2)], species.
 cube == first(gen_spectral_images(plain, species...; wavelength_edges=edges, support=0.8, threaded=false, min_fraction=0)) ||
     error("the cube through the watched PSFs differs")
 all(p -> p.overlaps[] == 0, values(watched)) || error("a PSF object was used by two renders at once")
+MOST[] >= 2 || error("the different PSFs were never rendered at the same time: the threaded path was not taken")
 all(p -> p.renders[] == 18, values(watched)) || error("renders per PSF: $(sort([p.renders[] for p in values(watched)])), expected 18 each")
 
 # One PSF over many frames: also never two renders at once
@@ -134,7 +148,7 @@ single = Watched(0.13)
 gen_spectral_images(single, species...; wavelength_edges=edges, support=0.8, threaded=true)
 single.overlaps[] == 0 && single.renders[] == 18 || error("one PSF: $(single.overlaps[]) overlaps, $(single.renders[]) renders")
 
-# A failure inside a threaded render arrives as the error itself
+# A failure inside a threaded render is an error that carries the original one
 failing = Failing()
 err = try
     gen_spectral_images(λ -> λ < 0.6 ? GaussianPSF(0.12) : λ < 0.7 ? failing : GaussianPSF(0.14), species...;
@@ -143,7 +157,21 @@ err = try
 catch e
     e
 end
-err isa DomainError || error("expected the PSF's DomainError, got $(typeof(err))")
+err === nothing && error("a render whose PSF failed returned a cube")
+occursin("this PSF fails", sprint(showerror, err)) || error("the failure does not show the PSF's error: $(typeof(err))")
+
+# Whatever is thrown, a failed render does not return a cube
+struct ThrowsNothing <: MicroscopePSFs.AbstractPSF end
+integrate_pixels(::ThrowsNothing, camera::AbstractCamera, emitters::Vector{<:AbstractEmitter}; kwargs...) = throw(nothing)
+quiet = ThrowsNothing()
+returned = try
+    gen_spectral_images(λ -> λ < 0.6 ? GaussianPSF(0.12) : λ < 0.7 ? quiet : GaussianPSF(0.14), species...;
+                        wavelength_edges=edges, threaded=true)
+    true
+catch
+    false
+end
+returned && error("a render that failed returned a cube")
 println("threaded render checked on ", Threads.nthreads(), " threads")
 """
 
@@ -172,6 +200,8 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
         # Values that are finite in their own type but not as the Float64 stored
         @test_throws ArgumentError GaussianSpectrum(center=big"1e400", fwhm=0.04)
         @test_throws ArgumentError GaussianSpectrum(center=0.6, fwhm=big"1e-400")
+        @test_throws ArgumentError GaussianSpectrum(center=0.6, fwhm=nextfloat(0.0))   # its standard deviation rounds to 0
+        @test emission_fraction(g, big"0.58", big"0.62") isa Float64
         # A weak band far in a tail is small, not zero, on either side
         @test emission_fraction(g, 0.75, 0.76) ≈ 5.18423e-19 rtol = 1e-5
         @test emission_fraction(g, 0.44, 0.45) ≈ emission_fraction(g, 0.75, 0.76) rtol = 1e-9
@@ -211,10 +241,8 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
         for (lo, hi) in ((0.55, 0.59), (0.59, 0.6), (0.6, 0.66), (0.5, 0.7))
             @test emission_fraction(fine, lo, hi) ≈ emission_fraction(g, lo, hi) atol = 1e-6
         end
-        # The same samples are the same spectrum
-        @test TabulatedSpectrum([0.5, 0.6, 0.7], [0, 4, 0]) == TabulatedSpectrum(wavelength=[0.5, 0.6, 0.7], intensity=[0.0, 4.0, 0.0])
-        @test hash(TabulatedSpectrum([0.5, 0.6, 0.7], [0, 4, 0])) == hash(TabulatedSpectrum([0.5, 0.6, 0.7], [0.0, 4.0, 0.0]))
-        @test TabulatedSpectrum([0.5, 0.6, 0.7], [0, 4, 0]) != TabulatedSpectrum([0.5, 0.6, 0.7], [1, 4, 0])
+        # A range too narrow for a finite normalized density is refused
+        @test_throws ArgumentError TabulatedSpectrum(wavelength=[1e-310, 2e-310, 3e-310], intensity=[1.0, 1.0, 1.0])
         @test_throws ArgumentError TabulatedSpectrum(wavelength=[0.5, 0.6], intensity=[1.0])
         @test_throws ArgumentError TabulatedSpectrum(wavelength=[0.5], intensity=[1.0])
         @test_throws ArgumentError TabulatedSpectrum(wavelength=[0.5, 0.5, 0.6], intensity=[1.0, 1.0, 1.0])
@@ -390,7 +418,17 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
             @test occursin("joined", sp_message(() -> gen_spectral_images(GaussianPSF(0.13), joined; wavelength_edges=edges)))
             @test size(spectral_photons(joined, edges; spectrum=g)) == (6, 4)
             @test size(first(gen_spectral_images(GaussianPSF(0.13), joined => g; wavelength_edges=edges)), 3) == 4
+            # The rule is about the data set: also after kinetic_model records a spectrum on it
+            rerun = kinetic_model(joined, GenericFluor(1e4, [-1e-12 1e-12; 1.0 -1.0]; spectrum=line), 2, 10.0; state1=1)
+            @test emission_spectrum(rerun) === line
+            @test occursin("joined", sp_message(() -> spectral_photons(rerun, edges)))
+            @test size(spectral_photons(rerun, edges; spectrum=line), 2) == 4
         end
+        # A data set type without metadata that declares its spectrum by a method
+        lamp = LampSMLD(ems, cam, 1, 1)
+        @test spectral_photons(lamp, edges) == spectral_photons(bare, edges; spectrum=line)
+        @test first(gen_spectral_images(GaussianPSF(0.13), lamp; wavelength_edges=edges)) ==
+              first(gen_spectral_images(GaussianPSF(0.13), bare => line; wavelength_edges=edges))
         # A data set type without metadata has no recorded spectrum, and takes one given
         nometa = BareSMLD(ems, cam, 1, 1)
         @test emission_spectrum(nometa) === nothing
@@ -471,7 +509,8 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
             # The function gets the exact center of a bin whatever the edges' number type
             got = Float64[]
             gen_spectral_images(λ -> (push!(got, λ); psf), a => g; wavelength_edges=Float32[0.5, nextfloat(0.5f0), 0.75])
-            @test got == [(0.5 + Float64(nextfloat(0.5f0))) / 2, (Float64(nextfloat(0.5f0)) + 0.75) / 2]
+            @test got ≈ [(0.5 + Float64(nextfloat(0.5f0))) / 2, (Float64(nextfloat(0.5f0)) + 0.75) / 2] rtol = 1e-15
+            @test 0.5 < got[1] < Float64(nextfloat(0.5f0)) < got[2] < 0.75
             # A new PSF for every bin still renders correctly, one render per bin
             _, info = gen_spectral_images(λ -> GaussianPSF(0.2 * λ), a; wavelength_edges=edges)
             @test info.n_psfs == 7

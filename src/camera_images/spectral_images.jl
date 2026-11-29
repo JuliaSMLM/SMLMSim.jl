@@ -115,11 +115,19 @@ are added; apply an instrument's own optics to the cube, then `poisson_noise` or
 - `sampling::Int=2`: supersampling factor for PSF integration
 - `threaded::Bool=true`: use multithreading: over the different PSFs when there are several
   (no PSF object is used by two renders at once), otherwise within the pixel integration, as in
-  `gen_images`. The result is the same as without.
+  `gen_images`. The result is the same as without. With only two or three different PSFs, at
+  most that many threads work. A failure in a threaded render arrives wrapped in a
+  `TaskFailedException`, which holds the original error and where it was thrown. As for `gen_images`, this needs PSFs that
+  can be evaluated from several threads at once, which those of MicroscopePSFs can; for a PSF
+  type that keeps working storage of its own (or several PSFs that share it), pass `false`.
 
 # Returns
 - `cube`: expected photons, dimensions `[height, width, n_bins, n_frames]`. It holds that many
   `Float64` values: with many bins, choose `frames` (and a `camera`) so that it fits in memory.
+  Each bin is the image `gen_images` gives for the species' records times the species' fraction
+  in the bin, summed over the species that hold at least `min_fraction` of their photons in the
+  bin: exactly when that image is computed in `Float64`, and to `Float32` rounding when the
+  records are `Float32` (`gen_images` rounds its image to the records' type; the cube does not).
 - `info`: [`SpectralImageInfo`](@ref)
 
 # Example
@@ -169,7 +177,10 @@ function gen_spectral_images(psf, samples::SpectralSample...;
     fractions = [bin_fractions(_sample_spectrum(s), wavelength_edges) for s in samples]
     n_bins = length(wavelength_edges) - 1
     i0 = firstindex(wavelength_edges)
-    centers = Float64[(Float64(wavelength_edges[i0+k-1]) + Float64(wavelength_edges[i0+k])) / 2 for k in 1:n_bins]
+    centers = map(1:n_bins) do k
+        lo, hi = Float64(wavelength_edges[i0+k-1]), Float64(wavelength_edges[i0+k])
+        lo + (hi - lo) / 2
+    end
     psfs, psf_index = _bin_psfs(psf, centers)
 
     if frames === nothing
@@ -213,18 +224,9 @@ function gen_spectral_images(psf, samples::SpectralSample...;
         end
     end
     if threaded && length(active) > 1 && Threads.nthreads() > 1
-        # A failure is rethrown as it is, as the unthreaded path throws it, not wrapped in the
-        # task's exception
-        failure = Ref{Any}(nothing)
-        failure_lock = ReentrantLock()
         Threads.@threads for g in active
-            try
-                run_psf(g, false)
-            catch err
-                lock(() -> failure[] === nothing && (failure[] = err), failure_lock)
-            end
+            run_psf(g, false)
         end
-        failure[] === nothing || throw(failure[])
     else
         foreach(g -> run_psf(g, threaded), active)
     end

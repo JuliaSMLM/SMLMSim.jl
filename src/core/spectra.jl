@@ -69,7 +69,7 @@ struct GaussianSpectrum <: AbstractEmissionSpectrum
         c, w = Float64(center), Float64(fwhm)
         isfinite(c) && c > 0 ||
             throw(ArgumentError("center must be finite and positive as a Float64 (μm), got $center"))
-        isfinite(w) && w > 0 ||
+        isfinite(w) && w * _FWHM_TO_SIGMA > 0 ||
             throw(ArgumentError("fwhm must be finite and positive as a Float64 (μm), got $fwhm"))
         return new(c, w)
     end
@@ -84,7 +84,7 @@ function emission_fraction(s::GaussianSpectrum, lo::Real, hi::Real)
     d = Normal(s.center, s.fwhm * _FWHM_TO_SIGMA)
     # Above the peak the difference is taken between the upper tails, which keeps a weak band
     # far out in the red tail from rounding to zero
-    return lo >= s.center ? ccdf(d, lo) - ccdf(d, hi) : cdf(d, hi) - cdf(d, lo)
+    return Float64(lo >= s.center ? ccdf(d, lo) - ccdf(d, hi) : cdf(d, hi) - cdf(d, lo))
 end
 
 function Base.show(io::IO, s::GaussianSpectrum)
@@ -129,16 +129,13 @@ struct TabulatedSpectrum <: AbstractEmissionSpectrum
         isfinite(area) && area > 0 ||
             throw(ArgumentError("the spectrum must have a positive, finite area"))
         v ./= area
+        all(isfinite, v) ||
+            throw(ArgumentError("the normalized spectrum is not finite as Float64: its wavelength range is too narrow"))
         return new(w, v)
     end
 end
 TabulatedSpectrum(; wavelength::AbstractVector{<:Real}, intensity::AbstractVector{<:Real}) =
     TabulatedSpectrum(wavelength, intensity)
-
-# Two spectra built from the same samples are the same spectrum
-Base.:(==)(a::TabulatedSpectrum, b::TabulatedSpectrum) =
-    a.wavelength == b.wavelength && a.intensity == b.intensity
-Base.hash(s::TabulatedSpectrum, h::UInt) = hash(s.intensity, hash(s.wavelength, hash(:TabulatedSpectrum, h)))
 
 # The curve at x within segment i (between samples i and i+1)
 function _segment_value(s::TabulatedSpectrum, i::Int, x::Float64)
@@ -212,8 +209,10 @@ The emission spectrum of a fluorophore model, or the one recorded in a simulated
 SMLMSim declares its spectrum by adding a method.
 
 A data set holds one species. Joining data sets with SMLMData's `cat_smld` or `merge_smld` keeps
-the first one's metadata, so the joined data set records the first species' spectrum only;
-`spectral_photons` and `gen_spectral_images` refuse to use it unless the spectrum is given.
+the first one's metadata, so the joined data set can record the first species' spectrum only.
+`spectral_photons` and `gen_spectral_images` therefore take the spectrum of a joined data set
+(one whose metadata has `"concatenated_from"` or `"merged_from"`) only when it is given, also
+after a later `kinetic_model` run on it.
 """
 function emission_spectrum end
 
@@ -232,9 +231,11 @@ function _spectrum_of(smld::SMLD, spectrum)
     s === nothing &&
         throw(ArgumentError("the data set records no emission spectrum: simulate it with a molecule that has one, or give the spectrum"))
     # SMLMData's cat_smld and merge_smld keep the first data set's metadata, so the spectrum
-    # recorded in a joined data set is the first species' and may be wrong for the others
-    (haskey(smld.metadata, "concatenated_from") || haskey(smld.metadata, "merged_from")) &&
-        throw(ArgumentError("the data set was joined from several (cat_smld or merge_smld) and records only the first one's emission spectrum: give the spectrum, or keep one data set per species"))
+    # recorded in a joined data set can be the first species' alone. Which records it covers
+    # cannot be told from the data set, so a joined one always has its spectrum given.
+    hasproperty(smld, :metadata) &&
+        (haskey(smld.metadata, "concatenated_from") || haskey(smld.metadata, "merged_from")) &&
+        throw(ArgumentError("the data set was joined from several (cat_smld or merge_smld), and its recorded emission spectrum may be that of the first one alone: give the spectrum (`smld => spectrum`, or `spectrum=`), or keep one data set per species"))
     return s
 end
 
