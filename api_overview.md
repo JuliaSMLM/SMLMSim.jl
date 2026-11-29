@@ -196,7 +196,7 @@ struct SpectralImageInfo <: AbstractSMLMInfo
     backend::Symbol                 # Computation backend (:cpu)
     device_id::Int                  # Device identifier (-1 for CPU)
     frames_generated::Int           # Number of frames generated
-    n_photons_total::Float64        # Photons emitted by the rendered records, at all wavelengths
+    n_photons_total::Float64        # Photons of the selected records, at all wavelengths
     output_size::NTuple{4,Int}      # Cube dimensions (H, W, bins, T)
     n_psfs::Int                     # Number of different PSFs over the wavelength bins
 end
@@ -240,12 +240,14 @@ green = GaussianSpectrum(center=0.520, fwhm=0.035)            # peak and full wi
 measured = TabulatedSpectrum(wavelength=[0.50, 0.52, 0.56, 0.62],
                              intensity=[0.0, 1.0, 0.4, 0.0])  # linear between samples, normalized
 
-emission_fraction(green, 0.50, 0.54)        # fraction of photons with wavelength in [lo, hi]
+emission_fraction(green, 0.50, 0.54)        # fraction of photons with wavelength lo <= λ < hi
 bin_fractions(green, edges)                 # the fraction in each bin; edges increasing, any spacing
 
 dye = GenericFluor(photons=1e4, spectrum=green)
+dye = GenericFluor(1e4, [-50.0 50.0; 1e-2 -1e-2]; spectrum=green)   # any rate matrix
 emission_spectrum(dye)                      # the fluorophore's spectrum, or nothing
-smld, info = simulate(StaticSMLMConfig(); molecule=dye)
+_, info = simulate(StaticSMLMConfig(); molecule=dye)
+smld = info.smld_model                      # the blinking emitters at their true positions
 emission_spectrum(smld)                     # recorded in metadata["emission_spectrum"]
 spectral_photons(smld, edges)               # n_emitters by n_bins, expected photons
 spectral_photons(smld, edges; spectrum=measured)
@@ -568,14 +570,16 @@ No noise and no background are added.
 ```julia
 cube, info = gen_spectral_images(
     psf,                           # an AbstractPSF, or a function of wavelength (μm) returning one
-    smld_green, smld_red;          # one data set per species, on one camera pixel grid; each
-                                   # records its spectrum, or is given as smld => spectrum
+    smld_green, smld_red;          # one data set per species; each records its spectrum, or is
+                                   # given as smld => spectrum
     wavelength_edges=edges,        # bin edges in μm, increasing, any spacing (required)
+    min_fraction=1e-12,            # a species adds nothing to a bin holding less of its photons
+    camera=nothing,                # pixel grid to render onto (default: the data sets' own)
     dataset=1,                     # Dataset number to render
     frames=nothing,                # Frames to generate (default: all frames)
     support=Inf,                   # PSF support region, as in gen_images
     sampling=2,                    # Supersampling factor for PSF integration
-    threaded=true                  # Multithreading over frames and PSFs
+    threaded=true                  # Multithreading over the different PSFs
 )
 
 # A PSF that follows wavelength: called once per bin with the bin's center wavelength.
@@ -585,8 +589,9 @@ cube, info = gen_spectral_images(smld_green, smld_red; wavelength_edges=edges) d
 end
 ```
 
-With a `support` radius, an emitter outside the pixel grid still contributes the part of its PSF
-within the radius that lies on the grid.
+A number given as `support` is the half-width of the square region around each emitter over which
+its PSF is computed; an emitter outside the pixel grid still contributes the part of that region
+that lies on the grid.
 
 #### gen_images
 

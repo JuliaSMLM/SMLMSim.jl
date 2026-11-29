@@ -126,9 +126,10 @@ Metadata from `gen_spectral_images`.
 - `backend::Symbol`: Computation backend (`:cpu`)
 - `device_id::Int`: Device identifier (-1 for CPU)
 - `frames_generated::Int`: Number of frames generated
-- `n_photons_total::Float64`: Photons emitted by the rendered emitter records, at all
-  wavelengths; the cube holds less when light falls outside the wavelength bins, the pixel grid
-  or the PSF support
+- `n_photons_total::Float64`: Photons of the emitter records selected by dataset and frames,
+  at all wavelengths, whether or not their light reaches the cube. The cube holds less when
+  light falls outside the wavelength bins, the pixel grid or the PSF support (up to the accuracy
+  of the pixel integration, which `sampling` sets).
 - `output_size::NTuple{4,Int}`: Cube dimensions (height, width, n_bins, n_frames)
 - `n_psfs::Int`: Number of distinct PSFs over the wavelength bins (1 for a single PSF). Each
   species is rendered once per frame for each PSF its spectrum reaches.

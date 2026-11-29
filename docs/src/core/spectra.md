@@ -53,11 +53,15 @@ counts: a simulation with it gives the same emitters as one without. The static 
 dye = GenericFluor(photons=1e4, k_off=20.0, k_on=5.0, spectrum=green)
 emission_spectrum(dye)    # the spectrum
 
-smld, info = simulate(StaticSMLMConfig(); molecule=dye)
+smld_noisy, info = simulate(StaticSMLMConfig(); molecule=dye)
+smld = info.smld_model    # the blinking emitters at their true positions
 emission_spectrum(smld)   # the same spectrum, recorded in the data set
 ```
 
-A fluorophore without a spectrum (the default) adds no metadata key.
+The spectrum is recorded in all three data sets of a run (`info.smld_true`, `info.smld_model`
+and the returned one, which has localization noise added). For images, render `info.smld_model`.
+A fluorophore without a spectrum (the default) adds no metadata key. A fluorophore with any rate
+matrix takes the spectrum by keyword as well: `GenericFluor(γ, q; spectrum=green)`.
 
 ## Photons per Wavelength Bin
 
@@ -79,9 +83,14 @@ red = GaussianSpectrum(center=0.670, fwhm=0.040)
 camera = IdealCamera(64, 64, 0.1)
 params = StaticSMLMConfig(nframes=10)
 
-smld_green, _ = simulate(params; molecule=GenericFluor(photons=1e4, spectrum=green), camera=camera)
-smld_red, _   = simulate(params; molecule=GenericFluor(photons=1e4, spectrum=red), camera=camera)
+_, info_green = simulate(params; molecule=GenericFluor(photons=1e4, spectrum=green), camera=camera)
+_, info_red   = simulate(params; molecule=GenericFluor(photons=1e4, spectrum=red), camera=camera)
+smld_green, smld_red = info_green.smld_model, info_red.smld_model
 ```
+
+Keep the species apart. SMLMData's `cat_smld` and `merge_smld` keep the first data set's
+metadata, so a data set joined from two species records only the first one's spectrum;
+`spectral_photons` and `gen_spectral_images` refuse such a data set unless the spectrum is given.
 
 ## The Cube: Pixels by Wavelength
 
@@ -97,7 +106,7 @@ cube, info = gen_spectral_images(GaussianPSF(0.13), smld_green, smld_red; wavele
 
 size(cube)               # (64, 64, 27, 10)
 sum(cube; dims=3)        # summed over wavelength: the ordinary image, less the light outside the bins
-info.n_photons_total     # photons emitted by the rendered records, at all wavelengths
+info.n_photons_total     # photons of the selected records, at all wavelengths
 ```
 
 A data set that records no spectrum, or one to be rendered with another spectrum, is given as a
@@ -109,6 +118,9 @@ the expected light, and noise belongs on the image the camera finally records. A
 your optics, use `poisson_noise` or `scmos_noise` (see [Microscope Image Generation](../images.md)).
 
 The keywords `dataset`, `frames`, `support`, `sampling` and `threaded` are those of `gen_images`.
+A species adds nothing to a bin that holds less than `min_fraction` of its photons (default
+`1e-12`): the far tails of a Gaussian are tiny but never zero, and this keeps them from costing
+renders. `min_fraction=0` renders every bin that holds any light.
 
 ### A PSF That Follows Wavelength
 
@@ -131,23 +143,45 @@ returns the one it built before, so build those once and look them up.
 
 ### Light from Outside the Pixel Grid
 
-With a finite `support` radius, an emitter outside the pixel grid still contributes the part of
-its PSF that lies within the radius and on the grid. For a narrow strip of pixels (a slit, a
-line scan) much of the light at the strip's edge comes from emitters just outside it, so pass
-all the emitters near the strip, not only those on it. Emitters farther than `support` from the
-grid cost nothing.
+A number given as `support` is the half-width of the square region around each emitter over which
+its PSF is computed, as in `gen_images`. An emitter outside the pixel grid still contributes the
+part of that region that lies on the grid. For a narrow strip of pixels (a slit, a line scan)
+much of the light at the strip's edge comes from emitters just outside it, so pass all the
+emitters near the strip, not only those on it. Emitters whose region misses the grid contribute
+nothing and cost nothing.
+
+To render a strip of a simulated field, simulate on the whole field and give the strip as the
+`camera` to render onto. Build it from explicit pixel edges, which place it in the field:
+
+```julia
+field = IdealCamera(512, 512, 0.1)                 # 51.2 μm square
+_, info_f = simulate(StaticSMLMConfig(density=2.0, nframes=1);
+                     molecule=GenericFluor(photons=1e4, spectrum=green), camera=field)
+
+# 8 rows by 512 columns, starting 20 μm up the field
+strip = IdealCamera(collect(field.pixel_edges_x), collect(20.0:0.1:20.8))
+cube, info = gen_spectral_images(GaussianPSF(0.13), info_f.smld_model;
+                                 wavelength_edges=edges, camera=strip, support=1.0)
+size(cube)   # (8, 512, 27, 1)
+```
+
+Simulating on the strip itself would not do: `simulate` keeps only the molecules on its camera,
+so the strip's edge rows would lack the light from outside and come out dimmer. (`IdealCamera`
+given pixel-center ranges, as in `IdealCamera(1:512, 201:208, 0.1)`, starts its edges at 0
+whatever the ranges; only explicit edges place a camera.)
 
 ### Speed
 
 For a strip of 8 by 512 pixels with 541 wavelength bins, 4 species, 10,000 emitters of which
 about 370 are within `support=1.0` of the strip, and 13 different PSFs, one call takes about
-0.08 s on one thread and 0.04 s on 8 threads of a 32-thread workstation. Time grows with the
+0.06 s on one thread and 0.04 s on 8 threads of a 32-thread workstation. With `threaded=true`
+the different PSFs are rendered at the same time; no PSF object is used by two renders at once. Time grows with the
 number of emitters in reach, the number of different PSFs and the number of pixels.
 
 ## Writing Your Own Spectrum
 
 A spectrum type needs one method, `emission_fraction(spectrum, lo, hi)`: the fraction of emitted
-photons with wavelength between `lo` and `hi`. Everything on this page is built on it, so a
+photons with wavelength `λ` in `lo <= λ < hi`. Everything on this page is built on it, so a
 type defined in your own package works wherever the stock ones do.
 
 ```julia
@@ -164,9 +198,9 @@ cube, info = gen_spectral_images(GaussianPSF(0.13), smld_red => LineSpectrum(0.6
 ```
 
 The fraction must be between 0 and 1 and add over neighboring bands: the fractions of a set of
-bins that tile a range sum to the fraction of the range. `bin_fractions` refuses a spectrum whose
-bin fractions are negative or sum to more than 1. A half-open band, as in the example, keeps a
-line that sits exactly on a bin edge from being counted twice.
+bins that tile a range sum to the fraction of the range. That is why the band is half-open: a
+line that sits exactly on a bin edge belongs to the bin above the edge and is counted once.
+`bin_fractions` refuses a spectrum whose bin fractions are negative or sum to more than 1.
 
 A fluorophore type of your own (a subtype of `Molecule`) declares its spectrum by adding a method
 `SMLMSim.emission_spectrum(::MyDye)`; without one it has no spectrum.

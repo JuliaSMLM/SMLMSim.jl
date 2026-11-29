@@ -29,9 +29,10 @@ function _bin_psfs(psf, centers::Vector{Float64})
     return psfs, index
 end
 
-# An emitter contributes to no pixel when its support region misses the pixel grid (the test
-# MicroscopePSFs' integrate_pixels applies, with the same arithmetic). Only a finite radius can
-# be tested per emitter; with any other support every emitter is rendered.
+# An emitter contributes to no pixel when its support region, the square of half-width `support`
+# around it, misses the pixel grid (the test MicroscopePSFs' integrate_pixels applies, with the
+# same arithmetic). Only a finite `support` can be tested per emitter; with any other every
+# emitter is rendered.
 _in_reach(e, support::Real, edges_x, edges_y) =
     isinf(support) ||
     (e.x + support > first(edges_x) && e.x - support < last(edges_x) &&
@@ -54,6 +55,8 @@ end
 
 # cube[:, :, k, i] += w * image
 function _add_scaled!(cube::Array{Float64,4}, image::AbstractMatrix, w::Float64, k::Int, i::Int)
+    axes(image) == (axes(cube, 1), axes(cube, 2)) ||
+        throw(DimensionMismatch("the PSF's pixel integration returned an image with axes $(axes(image)); the camera grid has $((axes(cube, 1), axes(cube, 2)))"))
     @inbounds for col in axes(image, 2), row in axes(image, 1)
         cube[row, col, k, i] += w * image[row, col]
     end
@@ -86,25 +89,37 @@ are added; apply an instrument's own optics to the cube, then `poisson_noise` or
   PSF of a bin; it is called once per bin with the bin's center wavelength. Bins for which it
   returns the same object (`===`) are rendered together, so a function that returns one PSF
   for a run of neighboring bins costs one render for the run.
-- `samples...`: one entry per species, all on the same camera pixel grid. An entry is a data set
-  that records its spectrum (`emission_spectrum(smld)`, set by the static `simulate` for a
-  molecule with a spectrum), or `smld => spectrum`.
+- `samples...`: one entry per species. An entry is a data set that records its spectrum
+  (`emission_spectrum(smld)`, set by the static `simulate` for a molecule with a spectrum), or
+  `smld => spectrum`. A data set made by joining species (`cat_smld`, `merge_smld`) keeps only
+  the first one's recorded spectrum, so it is refused unless given as a pair.
 
 # Keyword arguments
 - `wavelength_edges`: bin edges in μm, strictly increasing, not necessarily evenly spaced; bin
-  `k` is `[wavelength_edges[k], wavelength_edges[k+1]]`
+  `k` holds the wavelengths from `wavelength_edges[k]` up to `wavelength_edges[k+1]`
+- `min_fraction::Real=1e-12`: a species adds nothing to a bin that holds less than this fraction
+  of its photons. The far tails of a spectrum such as a Gaussian are tiny but not zero, and a
+  PSF whose bins hold only such tails is then not rendered for that species. `0` renders every
+  bin that holds any light.
+- `camera::Union{Nothing,AbstractCamera}=nothing`: the pixel grid to render onto. By default
+  the data sets' own, which then must be the same for all. Give a camera to render part of a
+  simulated field, such as a strip of pixels: emitters of the field that lie outside the strip
+  still light its edge (see `support`).
 - `dataset::Int=1`: dataset number to render
 - `frames=nothing`: frames to generate (default: `1:n_frames`, which then must be the same in
   every data set)
 - `support::Union{Real,Tuple{<:Real,<:Real,<:Real,<:Real}}=Inf`: PSF support region, as in
-  `gen_images`. With a radius, an emitter outside the pixel grid still contributes the part of
-  its PSF that lies within the radius and on the grid.
+  `gen_images`. A number is the half-width in μm of the square region around each emitter over
+  which its PSF is computed. An emitter outside the pixel grid still contributes the part of
+  that region that lies on the grid; one whose region misses the grid contributes nothing.
 - `sampling::Int=2`: supersampling factor for PSF integration
-- `threaded::Bool=true`: use multithreading, over frames and PSFs; the result is the same as
-  without
+- `threaded::Bool=true`: use multithreading: over the different PSFs when there are several
+  (no PSF object is used by two renders at once), otherwise within the pixel integration, as in
+  `gen_images`. The result is the same as without.
 
 # Returns
-- `cube`: expected photons, dimensions `[height, width, n_bins, n_frames]`
+- `cube`: expected photons, dimensions `[height, width, n_bins, n_frames]`. It holds that many
+  `Float64` values: with many bins, choose `frames` (and a `camera`) so that it fits in memory.
 - `info`: [`SpectralImageInfo`](@ref)
 
 # Example
@@ -112,8 +127,9 @@ are added; apply an instrument's own optics to the cube, then `poisson_noise` or
 green = GenericFluor(photons=1e4, spectrum=GaussianSpectrum(center=0.52, fwhm=0.035))
 red   = GenericFluor(photons=1e4, spectrum=GaussianSpectrum(center=0.67, fwhm=0.040))
 cam = IdealCamera(64, 64, 0.1)
-a, _ = simulate(StaticSMLMConfig(); molecule=green, camera=cam)
-b, _ = simulate(StaticSMLMConfig(); molecule=red, camera=cam)
+_, info_a = simulate(StaticSMLMConfig(); molecule=green, camera=cam)
+_, info_b = simulate(StaticSMLMConfig(); molecule=red, camera=cam)
+a, b = info_a.smld_model, info_b.smld_model   # the blinking emitters at their true positions
 
 edges = range(0.48, 0.75; length=28)
 cube, info = gen_spectral_images(GaussianPSF(0.13), a, b; wavelength_edges=edges, frames=1:10)
@@ -126,6 +142,8 @@ end
 """
 function gen_spectral_images(psf, samples::SpectralSample...;
                              wavelength_edges::AbstractVector{<:Real},
+                             min_fraction::Real=1e-12,
+                             camera::Union{Nothing,AbstractCamera}=nothing,
                              dataset::Int=1,
                              frames=nothing,
                              support::Union{Real,Tuple{<:Real,<:Real,<:Real,<:Real}}=Inf,
@@ -134,18 +152,24 @@ function gen_spectral_images(psf, samples::SpectralSample...;
     start_time = time_ns()
 
     isempty(samples) && throw(ArgumentError("give at least one data set to render, after the PSF"))
+    0 <= min_fraction <= 1 ||
+        throw(ArgumentError("min_fraction must be between 0 and 1, got $min_fraction"))
     smlds = map(_sample_smld, samples)
-    camera = first(smlds).camera
-    for s in smlds
-        (s.camera.pixel_edges_x == camera.pixel_edges_x && s.camera.pixel_edges_y == camera.pixel_edges_y) ||
-            throw(ArgumentError("the data sets must share one camera pixel grid"))
+    if camera === nothing
+        grid = first(smlds).camera
+        for s in smlds
+            (s.camera.pixel_edges_x == grid.pixel_edges_x && s.camera.pixel_edges_y == grid.pixel_edges_y) ||
+                throw(ArgumentError("the data sets have different camera pixel grids; give the one to render onto with `camera`"))
+        end
+    else
+        grid = camera
     end
 
     # Each species' share of its photons in each bin (this also checks the edges)
     fractions = [bin_fractions(_sample_spectrum(s), wavelength_edges) for s in samples]
     n_bins = length(wavelength_edges) - 1
     i0 = firstindex(wavelength_edges)
-    centers = Float64[(wavelength_edges[i0+k-1] + wavelength_edges[i0+k]) / 2 for k in 1:n_bins]
+    centers = Float64[(Float64(wavelength_edges[i0+k-1]) + Float64(wavelength_edges[i0+k])) / 2 for k in 1:n_bins]
     psfs, psf_index = _bin_psfs(psf, centers)
 
     if frames === nothing
@@ -155,43 +179,54 @@ function gen_spectral_images(psf, samples::SpectralSample...;
     end
     frame_list = collect(Int, frames)
 
-    width = length(camera.pixel_edges_x) - 1
-    height = length(camera.pixel_edges_y) - 1
+    width = length(grid.pixel_edges_x) - 1
+    height = length(grid.pixel_edges_y) - 1
     cube = zeros(Float64, height, width, n_bins, length(frame_list))
     n_photons_total = 0.0
     wanted = Set(frame_list)
 
-    # Per species: the bins of each PSF it emits into, and its records by frame
+    # Per species: the bins of each PSF it emits into (at least min_fraction of its photons), and
+    # its records by frame
     species = map(enumerate(smlds)) do (s, smld)
         f = fractions[s]
         bins = [Int[] for _ in psfs]
         for k in 1:n_bins
-            f[k] > 0 && push!(bins[psf_index[k]], k)
+            f[k] > 0 && f[k] >= min_fraction && push!(bins[psf_index[k]], k)
         end
-        by_frame, photons = _records_by_frame(smld.emitters, dataset, wanted, camera, support)
-        (fractions=f, bins=bins, by_frame=by_frame, photons=photons)
+        # Each species on the camera given, else on its own (equal grids can differ in number type)
+        cam = camera === nothing ? smld.camera : camera
+        by_frame, photons = _records_by_frame(smld.emitters, dataset, wanted, cam, support)
+        (fractions=f, bins=bins, by_frame=by_frame, photons=photons, camera=cam)
     end
     for frame in frame_list, sp in species
         n_photons_total += get(sp.photons, frame, 0.0)
     end
 
-    # One job per frame and PSF. Jobs write to different bins or frames of the cube, so they can
-    # run at the same time; within a job the species are added in the order given.
-    jobs = [(i, g) for i in eachindex(frame_list) for g in eachindex(psfs)
-            if any(sp -> !isempty(sp.bins[g]) && haskey(sp.by_frame, frame_list[i]), species)]
-    function run_job(job, inner_threaded)
-        i, g = job
-        for sp in species
-            _render_species!(cube, psfs[g], camera, get(sp.by_frame, frame_list[i], nothing), sp.fractions,
+    # One job per PSF: its renders in every frame. Jobs write to different bins of the cube and
+    # use different PSF objects, so they can run at the same time; no PSF object is used by two
+    # renders at once. Within a job the frames and the species go in the order given.
+    active = [g for g in eachindex(psfs) if any(sp -> !isempty(sp.bins[g]) && !isempty(sp.by_frame), species)]
+    function run_psf(g, inner_threaded)
+        for (i, frame) in enumerate(frame_list), sp in species
+            _render_species!(cube, psfs[g], sp.camera, get(sp.by_frame, frame, nothing), sp.fractions,
                              sp.bins[g], i; support=support, sampling=sampling, threaded=inner_threaded)
         end
     end
-    if threaded && length(jobs) > 1 && Threads.nthreads() > 1
-        Threads.@threads for job in jobs
-            run_job(job, false)
+    if threaded && length(active) > 1 && Threads.nthreads() > 1
+        # A failure is rethrown as it is, as the unthreaded path throws it, not wrapped in the
+        # task's exception
+        failure = Ref{Any}(nothing)
+        failure_lock = ReentrantLock()
+        Threads.@threads for g in active
+            try
+                run_psf(g, false)
+            catch err
+                lock(() -> failure[] === nothing && (failure[] = err), failure_lock)
+            end
         end
+        failure[] === nothing || throw(failure[])
     else
-        foreach(job -> run_job(job, threaded), jobs)
+        foreach(g -> run_psf(g, threaded), active)
     end
 
     info = SpectralImageInfo(

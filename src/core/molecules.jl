@@ -37,8 +37,9 @@ fluor = GenericFluor(1e5, [-50.0 50.0; 1e-2 -1e-2])
 # Create a fluorophore using the 2-state keyword constructor
 fluor = GenericFluor(; photons=1e5, k_off=10.0, k_on=1e-1)
 
-# Give it an emission spectrum
+# Give it an emission spectrum, with either constructor
 fluor = GenericFluor(; photons=1e5, spectrum=GaussianSpectrum(center=0.67, fwhm=0.04))
+fluor = GenericFluor(1e5, [-50.0 50.0; 1e-2 -1e-2]; spectrum=GaussianSpectrum(center=0.67, fwhm=0.04))
 ```
 """
 struct GenericFluor <: Molecule
@@ -47,8 +48,9 @@ struct GenericFluor <: Molecule
     spectrum::Union{Nothing,AbstractEmissionSpectrum}
 end
 
-# The two-argument form, as before the spectrum field: no spectrum
-GenericFluor(γ::AbstractFloat, q::Array{<:AbstractFloat}) = GenericFluor(γ, q, nothing)
+# The two-argument form, as before the spectrum field (its arguments are converted as the
+# default constructor converts them, so an integer rate is accepted); the spectrum by keyword
+GenericFluor(γ, q; spectrum::Union{Nothing,AbstractEmissionSpectrum}=nothing) = GenericFluor(γ, q, spectrum)
 
 emission_spectrum(::Molecule) = nothing
 emission_spectrum(fluor::GenericFluor) = fluor.spectrum

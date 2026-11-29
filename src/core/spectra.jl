@@ -16,9 +16,12 @@ One method is required:
 
     emission_fraction(spectrum, lo, hi) -> Float64
 
-the fraction of emitted photons with wavelength in `[lo, hi]` (μm, `lo <= hi`).
-[`bin_fractions`](@ref), [`spectral_photons`](@ref) and `gen_spectral_images` are built on it, so
-they accept a spectrum type defined outside SMLMSim:
+the fraction of emitted photons with wavelength `λ` in `lo <= λ < hi` (μm, `lo <= hi`). The
+band is half-open so that bands which tile a range add to the fraction of the range: a spectrum
+with all its photons at one wavelength (a line) that sits exactly on a bin edge belongs to the
+bin above the edge, and is not counted twice. For a continuous spectrum the ends make no
+difference. [`bin_fractions`](@ref), [`spectral_photons`](@ref) and `gen_spectral_images` are
+built on this method, so they accept a spectrum type defined outside SMLMSim:
 
 ```julia
 struct LineSpectrum <: AbstractEmissionSpectrum
@@ -34,8 +37,9 @@ abstract type AbstractEmissionSpectrum end
 """
     emission_fraction(spectrum, lo, hi) -> Float64
 
-The fraction of the photons `spectrum` emits whose wavelength is in `[lo, hi]` (μm). Between 0
-and 1; 1 over all wavelengths. The one method a spectrum type must define, see
+The fraction of the photons `spectrum` emits whose wavelength `λ` is in `lo <= λ < hi` (μm).
+Between 0 and 1; 1 over all wavelengths; the fractions of bands that tile a range add to the
+fraction of the range. The one method a spectrum type must define, see
 [`AbstractEmissionSpectrum`](@ref).
 """
 function emission_fraction end
@@ -61,11 +65,13 @@ struct GaussianSpectrum <: AbstractEmissionSpectrum
     center::Float64
     fwhm::Float64
     function GaussianSpectrum(center::Real, fwhm::Real)
-        isfinite(center) && center > 0 ||
-            throw(ArgumentError("center must be finite and positive (μm), got $center"))
-        isfinite(fwhm) && fwhm > 0 ||
-            throw(ArgumentError("fwhm must be finite and positive (μm), got $fwhm"))
-        return new(Float64(center), Float64(fwhm))
+        # Checked as stored: a value that is finite in its own type can overflow or vanish as a Float64
+        c, w = Float64(center), Float64(fwhm)
+        isfinite(c) && c > 0 ||
+            throw(ArgumentError("center must be finite and positive as a Float64 (μm), got $center"))
+        isfinite(w) && w > 0 ||
+            throw(ArgumentError("fwhm must be finite and positive as a Float64 (μm), got $fwhm"))
+        return new(c, w)
     end
 end
 GaussianSpectrum(; center::Real, fwhm::Real) = GaussianSpectrum(center, fwhm)
@@ -76,7 +82,9 @@ const _FWHM_TO_SIGMA = 1 / (2 * sqrt(2 * log(2)))
 function emission_fraction(s::GaussianSpectrum, lo::Real, hi::Real)
     _check_band(lo, hi)
     d = Normal(s.center, s.fwhm * _FWHM_TO_SIGMA)
-    return cdf(d, hi) - cdf(d, lo)
+    # Above the peak the difference is taken between the upper tails, which keeps a weak band
+    # far out in the red tail from rounding to zero
+    return lo >= s.center ? ccdf(d, lo) - ccdf(d, hi) : cdf(d, hi) - cdf(d, lo)
 end
 
 function Base.show(io::IO, s::GaussianSpectrum)
@@ -89,7 +97,8 @@ end
 An emission spectrum from a sampled curve, such as a measured spectrum: `intensity` (any units,
 photons per unit wavelength) at the increasing `wavelength` values (μm). The curve is linear
 between samples and zero outside the sampled range, and is normalized on construction, so
-`spectrum.intensity` integrates to 1 over wavelength. The inputs are copied.
+`spectrum.intensity` integrates to 1 over wavelength. The inputs are copied; the fields are for
+reading, and a spectrum with other values is built anew.
 
 # Example
 ```julia
@@ -100,7 +109,6 @@ emission_fraction(s, 0.50, 0.52)   # the share of the rising edge
 struct TabulatedSpectrum <: AbstractEmissionSpectrum
     wavelength::Vector{Float64}
     intensity::Vector{Float64}   # normalized: integrates to 1 over wavelength
-    cumulative::Vector{Float64}  # the integral of intensity from wavelength[1] to each sample
     function TabulatedSpectrum(wavelength::AbstractVector{<:Real}, intensity::AbstractVector{<:Real})
         n = length(wavelength)
         n == length(intensity) ||
@@ -114,17 +122,14 @@ struct TabulatedSpectrum <: AbstractEmissionSpectrum
             throw(ArgumentError("wavelengths must be strictly increasing"))
         all(x -> isfinite(x) && x >= 0, v) ||
             throw(ArgumentError("intensities must be finite and not negative"))
-        c = zeros(Float64, n)
-        for i in 1:n-1
-            c[i+1] = c[i] + (w[i+1] - w[i]) * (v[i] + v[i+1]) / 2
-        end
-        total = c[n]
-        isfinite(total) && total > 0 ||
-            throw(ArgumentError("the spectrum must have a positive, finite area, got $total"))
-        v ./= total
-        c ./= total
-        c[n] = 1.0
-        return new(w, v, c)
+        peak = maximum(v)
+        peak > 0 || throw(ArgumentError("the spectrum must have a positive area: every intensity is 0"))
+        v ./= peak   # first to the peak, so that the area of a curve of very large values is finite
+        area = sum((w[i+1] - w[i]) * (v[i] + v[i+1]) / 2 for i in 1:n-1)
+        isfinite(area) && area > 0 ||
+            throw(ArgumentError("the spectrum must have a positive, finite area"))
+        v ./= area
+        return new(w, v)
     end
 end
 TabulatedSpectrum(; wavelength::AbstractVector{<:Real}, intensity::AbstractVector{<:Real}) =
@@ -135,20 +140,31 @@ Base.:(==)(a::TabulatedSpectrum, b::TabulatedSpectrum) =
     a.wavelength == b.wavelength && a.intensity == b.intensity
 Base.hash(s::TabulatedSpectrum, h::UInt) = hash(s.intensity, hash(s.wavelength, hash(:TabulatedSpectrum, h)))
 
-# The fraction emitted below wavelength x: the exact integral of the piecewise-linear curve
-function _cumulative(s::TabulatedSpectrum, x::Real)
-    w = s.wavelength
-    x <= w[1] && return 0.0
-    x >= w[end] && return 1.0
-    i = searchsortedlast(w, x)
-    t = x - w[i]
-    vx = s.intensity[i] + (s.intensity[i+1] - s.intensity[i]) * (t / (w[i+1] - w[i]))
-    return min(s.cumulative[i] + t * (s.intensity[i] + vx) / 2, s.cumulative[i+1])
+# The curve at x within segment i (between samples i and i+1)
+function _segment_value(s::TabulatedSpectrum, i::Int, x::Float64)
+    w, v = s.wavelength, s.intensity
+    return v[i] + (v[i+1] - v[i]) * ((x - w[i]) / (w[i+1] - w[i]))
 end
 
+# The band is integrated piece by piece (the exact integral of the piecewise-linear curve), not
+# as a difference of cumulative integrals, so a weak band keeps its relative accuracy
 function emission_fraction(s::TabulatedSpectrum, lo::Real, hi::Real)
     _check_band(lo, hi)
-    return max(_cumulative(s, hi) - _cumulative(s, lo), 0.0)
+    w = s.wavelength
+    a = max(Float64(lo), w[1])
+    b = min(Float64(hi), w[end])
+    a < b || return 0.0
+    a == w[1] && b == w[end] && return 1.0
+    i = min(searchsortedlast(w, a), length(w) - 1)
+    total = 0.0
+    x = a
+    while x < b
+        stop = min(w[i+1], b)
+        total += (stop - x) * (_segment_value(s, i, x) + _segment_value(s, i, stop)) / 2
+        x = stop
+        i += 1
+    end
+    return min(total, 1.0)
 end
 
 function Base.show(io::IO, s::TabulatedSpectrum)
@@ -159,8 +175,8 @@ end
     bin_fractions(spectrum, edges) -> Vector{Float64}
 
 The fraction of the photons `spectrum` emits that falls in each wavelength bin. `edges` are the
-bin edges in μm, strictly increasing; they need not be evenly spaced. Bin `k` is
-`[edges[k], edges[k+1]]`, so the result has `length(edges) - 1` entries. It sums to 1 when the
+bin edges in μm, strictly increasing; they need not be evenly spaced. Bin `k` holds the
+wavelengths from `edges[k]` up to `edges[k+1]`, so the result has `length(edges) - 1` entries. It sums to 1 when the
 bins cover the spectrum and to less when part of the spectrum lies outside them.
 
 # Example
@@ -194,10 +210,15 @@ end
 The emission spectrum of a fluorophore model, or the one recorded in a simulated data set's
 `metadata["emission_spectrum"]`; `nothing` when there is none. A `Molecule` type defined outside
 SMLMSim declares its spectrum by adding a method.
+
+A data set holds one species. Joining data sets with SMLMData's `cat_smld` or `merge_smld` keeps
+the first one's metadata, so the joined data set records the first species' spectrum only;
+`spectral_photons` and `gen_spectral_images` refuse to use it unless the spectrum is given.
 """
 function emission_spectrum end
 
 function emission_spectrum(smld::SMLD)
+    hasproperty(smld, :metadata) || return nothing   # an SMLD type need not carry metadata
     s = get(smld.metadata, "emission_spectrum", nothing)
     s === nothing || s isa AbstractEmissionSpectrum ||
         throw(ArgumentError("metadata[\"emission_spectrum\"] holds a $(typeof(s)), not an emission spectrum"))
@@ -210,6 +231,10 @@ function _spectrum_of(smld::SMLD, spectrum)
     s = emission_spectrum(smld)
     s === nothing &&
         throw(ArgumentError("the data set records no emission spectrum: simulate it with a molecule that has one, or give the spectrum"))
+    # SMLMData's cat_smld and merge_smld keep the first data set's metadata, so the spectrum
+    # recorded in a joined data set is the first species' and may be wrong for the others
+    (haskey(smld.metadata, "concatenated_from") || haskey(smld.metadata, "merged_from")) &&
+        throw(ArgumentError("the data set was joined from several (cat_smld or merge_smld) and records only the first one's emission spectrum: give the spectrum, or keep one data set per species"))
     return s
 end
 
@@ -226,8 +251,8 @@ static `simulate` and `kinetic_model` record when the molecule has a spectrum.
 # Example
 ```julia
 dye = GenericFluor(photons=1e4, spectrum=GaussianSpectrum(center=0.67, fwhm=0.04))
-smld, _ = simulate(StaticSMLMConfig(); molecule=dye)
-p = spectral_photons(smld, range(0.60, 0.75; length=31))   # n_emitters by 30
+_, info = simulate(StaticSMLMConfig(); molecule=dye)
+p = spectral_photons(info.smld_model, range(0.60, 0.75; length=31))   # n_emitters by 30
 ```
 """
 function spectral_photons(smld::SMLD, edges::AbstractVector{<:Real};
