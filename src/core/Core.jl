@@ -28,6 +28,7 @@ using Printf
 include("abstract_types.jl")
 include("spectra.jl")
 include("molecules.jl")
+include("spectral_samples.jl")
 include("labeling.jl")
 include("patterns.jl")
 include("ctmc.jl")
@@ -53,6 +54,7 @@ export
     emission_fraction,
     bin_fractions,
     emission_spectrum,
+    SpectralSample,
     spectral_photons,
 
 # Export labeling types and functions

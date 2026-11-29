@@ -227,30 +227,38 @@ struct GenericFluor <: Molecule
 end
 ```
 
-`GenericFluor(γ, q)` and the keyword constructor without `spectrum` give a fluorophore with no
-spectrum, as before the field was added. The spectrum does not change blinking or photon counts.
+The keyword constructor takes the two rates of a two-state model, or any rate matrix as `q`
+(giving both throws `ArgumentError`), and an optional emission spectrum. The spectrum does not
+change blinking or photon counts.
+
+```julia
+GenericFluor(photons=1e4, k_off=50.0, k_on=1e-2)
+GenericFluor(photons=1e4, q=[-60.0 10.0 50.0; 1.0 -1.0 0.0; 0.0 0.0 0.0])   # on, off, bleached
+GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=GaussianSpectrum(center=0.52, fwhm=0.035))
+```
 
 ### Emission Spectra
 
 How a fluorophore's photons are divided over wavelength (μm). A spectrum is normalized: its
-fraction over all wavelengths is 1.
+fraction over all wavelengths is 1. Wavelength edges and tabulated samples are used as Float64.
 
 ```julia
-green = GaussianSpectrum(center=0.520, fwhm=0.035)            # peak and full width at half maximum, μm
+green = GaussianSpectrum(center=0.520, fwhm=0.035)   # peak and full width at half maximum, μm
 measured = TabulatedSpectrum(wavelength=[0.50, 0.52, 0.56, 0.62],
-                             intensity=[0.0, 1.0, 0.4, 0.0])  # linear between samples, normalized
+                             intensity=[0.0, 1.0, 0.4, 0.0])   # linear between samples
 
-emission_fraction(green, 0.50, 0.54)        # fraction of photons with wavelength lo <= λ < hi
-bin_fractions(green, edges)                 # the fraction in each bin; edges increasing, any spacing
+emission_fraction(green, 0.50, 0.54)   # fraction of photons with wavelength lo <= λ < hi
+bin_fractions(green, edges)            # the fraction in each bin; edges increasing, any spacing
 
-dye = GenericFluor(1e4, [-50.0 50.0; 1e-2 -1e-2]; spectrum=green)   # any rate matrix
 dye = GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=green)
-emission_spectrum(dye)                      # the fluorophore's spectrum, or nothing
+emission_spectrum(dye)                 # the fluorophore's spectrum, or nothing
+
+# A data set holds one species. It is paired with what its emitters emit, a spectrum or a
+# fluorophore that has one (SpectralSample):
 _, info = simulate(StaticSMLMConfig(nframes=10); molecule=dye)
-smld = info.smld_model                      # the blinking emitters at their true positions
-emission_spectrum(smld)                     # recorded in metadata["emission_spectrum"]
-spectral_photons(smld, edges)               # n_emitters by n_bins, expected photons
-spectral_photons(smld, edges; spectrum=measured)
+smld = info.smld_model                 # the blinking emitters at their true positions
+spectral_photons(smld => dye, edges)        # n_emitters by n_bins, expected photons
+spectral_photons(smld => measured, edges)   # the same records, another spectrum
 ```
 
 A spectrum type defined in another package subtypes `AbstractEmissionSpectrum` and adds one
@@ -564,14 +572,14 @@ smld_noisy_3d = apply_noise(smld_model_3d, [0.13, 0.13, 0.39])  # [x, y, z] widt
 #### gen_spectral_images
 
 Render one or more fluorophore species into a cube of expected photons over camera pixels and
-wavelength bins. Returns a tuple: `(cube, SpectralImageInfo)` with `cube[y, x, bin, frame]`.
-No noise and no background are added.
+wavelength bins. Returns a tuple: `(cube, SpectralImageInfo)` with `cube[y, x, bin, frame]`,
+an `Array{Float64,4}`. No noise and no background are added.
 
 ```julia
 cube, info = gen_spectral_images(
     psf,                           # an AbstractPSF, or a function of wavelength (μm) returning one
-    smld_green, smld_red;          # one data set per species; each records its spectrum, or is
-                                   # given as smld => spectrum
+    smld_green => green_dye,       # one pair per species: smld => fluorophore with a spectrum,
+    smld_red => red_spectrum;      # or smld => spectrum
     wavelength_edges=edges,        # bin edges in μm, increasing, any spacing (required)
     min_fraction=1e-12,            # a species adds nothing to a bin holding less of its photons
     camera=nothing,                # pixel grid to render onto (default: the data sets' own)
@@ -584,15 +592,17 @@ cube, info = gen_spectral_images(
 )
 
 # A PSF that follows wavelength: called once per bin with the bin's center wavelength.
-# Bins that get the same PSF object (===) share one render.
-cube, info = gen_spectral_images(smld_green, smld_red; wavelength_edges=edges) do λ
-    GaussianPSF(round(0.21 * λ / 1.4; digits=2))   # steps of 10 nm: a few PSFs over the bins
+# Bins that get the same PSF object (===) share one render, so build the PSFs once.
+airy = Dict(n => AiryPSF(1.4, 0.02n) for n in 24:38)   # one for every 20 nm
+cube, info = gen_spectral_images(smld_green => green_dye; wavelength_edges=edges) do λ
+    airy[round(Int, λ / 0.02)]
 end
 ```
 
 A number given as `support` is the half-width of the square region around each emitter over which
 its PSF is computed; an emitter outside the pixel grid still contributes the part of that region
-that lies on the grid.
+that lies on the grid. To render a strip of a simulated field with the light from outside it,
+give the strip as `camera`, built from explicit pixel edges.
 
 #### gen_images
 

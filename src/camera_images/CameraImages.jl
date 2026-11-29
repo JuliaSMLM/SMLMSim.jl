@@ -23,7 +23,7 @@ using Distributions  # Required for Poisson noise functions
 # Import ImageInfo from parent module
 import ..ImageInfo
 import ..SpectralImageInfo
-import ..Core: AbstractEmissionSpectrum, bin_fractions, _spectrum_of
+import ..Core: bin_fractions, SpectralSample, _sample_spectrum, _wavelength_edges
 
 # Include all source files
 include("gen_images.jl")

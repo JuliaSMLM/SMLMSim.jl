@@ -64,7 +64,7 @@ include("interface.jl")
 using .Core: CTMC, get_state, get_next, intensity_trace, kinetic_model
 using .Core: Molecule, GenericFluor, Pattern, Pattern2D, Pattern3D
 using .Core: AbstractEmissionSpectrum, GaussianSpectrum, TabulatedSpectrum
-using .Core: emission_fraction, bin_fractions, emission_spectrum, spectral_photons
+using .Core: emission_fraction, bin_fractions, emission_spectrum, SpectralSample, spectral_photons
 using .Core: Nmer2D, Nmer3D, Line2D, Line3D, Nanoruler2D, Nanoruler3D, uniform2D, uniform3D, rotate!
 using .Core: SMLMSimParams
 using .Core: get_track, get_num_tracks, get_tracks # Track utility functions
@@ -166,6 +166,7 @@ export
     emission_fraction,
     bin_fractions,
     emission_spectrum,
+    SpectralSample,
     spectral_photons,
 
     # Static SMLM types

@@ -234,9 +234,10 @@ them from its input's metadata.
 
 ## Emission Spectrum
 
-A fluorophore can carry an emission spectrum, `GenericFluor(; spectrum=GaussianSpectrum(center=0.67, fwhm=0.04))`.
-It does not change blinking or photon counts; it is recorded in the simulated data set and used
-to divide photons over wavelength. See [Emission Spectra](@ref).
+A fluorophore can carry an emission spectrum:
+`GenericFluor(; spectrum=GaussianSpectrum(center=0.67, fwhm=0.04))`. It does not change blinking
+or photon counts; it divides the fluorophore's photons over wavelength. See
+[Emission Spectra](@ref).
 
 ## Photophysical Parameters and Duty Cycle
 

@@ -140,9 +140,6 @@ Generate kinetic blinking model from existing localization data.
   output `track_id`. Without `brightness` neither key is added, and values an earlier
   `brightness` run wrote under them (a distribution, a factor `Dict`) are removed from the
   metadata carried in from the input; other values under these keys pass through.
-  When the molecule has an emission spectrum (`emission_spectrum(f)`), the metadata holds it under
-  `"emission_spectrum"`; when it has none, the key is not added and a spectrum an earlier run
-  recorded there is removed.
 
 # Details
 Each non-zero `track_id` identifies one molecule, using its first record. Repeated non-zero
@@ -354,15 +351,6 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
             delete!(metadata, "brightness")
         get(metadata, "brightness_factors", nothing) isa Dict{Tuple{Int,Int},Float64} &&
             delete!(metadata, "brightness_factors")
-    end
-    # The records are this molecule's, so the spectrum recorded is its own; one an earlier run
-    # recorded for another molecule is not carried over
-    spectrum = emission_spectrum(f)
-    if spectrum !== nothing
-        metadata["emission_spectrum"] = spectrum
-    else
-        get(metadata, "emission_spectrum", nothing) isa AbstractEmissionSpectrum &&
-            delete!(metadata, "emission_spectrum")
     end
 
     return BasicSMLD(emitters, smld.camera, nframes, ndatasets, metadata)

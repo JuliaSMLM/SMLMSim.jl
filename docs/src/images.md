@@ -263,11 +263,12 @@ Reducing the support region can significantly improve performance for large data
 ## Images over Wavelength
 
 `gen_spectral_images` renders a sample of several fluorophore species into a cube of expected
-photons over camera pixels and wavelength bins, `cube[y, x, bin, frame]`, using each species'
-emission spectrum. See [Emission Spectra](@ref).
+photons over camera pixels and wavelength bins, `cube[y, x, bin, frame]`. Each data set is paired
+with its fluorophore, whose emission spectrum divides the photons over wavelength. See [Emission Spectra](@ref).
 
 ```julia
-cube, info = gen_spectral_images(psf, smld_green, smld_red; wavelength_edges=range(0.48, 0.75; length=28))
+cube, info = gen_spectral_images(psf, smld_green => green_dye, smld_red => red_dye;
+                                 wavelength_edges=range(0.48, 0.75; length=28))
 ```
 
 ## Working with Image Stacks
