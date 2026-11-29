@@ -158,7 +158,12 @@ catch e
     e
 end
 err === nothing && error("a render whose PSF failed returned a cube")
-occursin("this PSF fails", sprint(showerror, err)) || error("the failure does not show the PSF's error: $(typeof(err))")
+(err isa CompositeException && first(err.exceptions) isa TaskFailedException &&
+ first(err.exceptions).task.result isa DomainError) ||
+    error("the failure does not carry the PSF's own error: $(typeof(err))")
+# With one PSF a failure is an error too, in whatever form the pixel integration reports it
+single_failed = try gen_spectral_images(failing, species...; wavelength_edges=edges, threaded=true); false catch; true end
+single_failed || error("a render whose one PSF failed returned a cube")
 
 # Whatever is thrown, a failed render does not return a cube
 struct ThrowsNothing <: MicroscopePSFs.AbstractPSF end
@@ -258,6 +263,10 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
         weak = TabulatedSpectrum(wavelength=[0.5, 0.6, 0.7, 0.8], intensity=[1, 0, 1e-20, 1e-20])
         @test emission_fraction(weak, 0.7, 0.8) ≈ 2e-20 rtol = 1e-9
         @test emission_fraction(weak, 0.75, 0.8) ≈ 1e-20 rtol = 1e-9
+        # The units of the intensities do not matter, however small or large
+        tiny = TabulatedSpectrum(wavelength=[0.5, 0.6, 0.7], intensity=[1, 3, 1] .* big"1e-324")
+        @test emission_fraction(tiny, 0.55, 0.65) ≈ emission_fraction(TabulatedSpectrum([0.5, 0.6, 0.7], [1, 3, 1]), 0.55, 0.65)
+        @test emission_fraction(tiny, 0.55, 0.65) ≈ 0.625
         # Very large intensity values still normalize
         huge = TabulatedSpectrum(wavelength=[0.5, 0.6], intensity=[1e308, 1e308])
         @test emission_fraction(huge, 0.5, 0.55) ≈ 0.5
@@ -315,6 +324,15 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
         @test occursin("Greedy", sp_message(() -> bin_fractions(Greedy(), [0.5, 0.6, 0.7])))
         @test occursin("Negative", sp_message(() -> bin_fractions(Negative(), [0.5, 0.6, 0.7])))
         @test_throws MethodError bin_fractions(PlainDye(), [0.5, 0.6])
+    end
+
+    @testset "names" begin
+        # From the package and from its Core module; Core exports nothing else new
+        new_names = [:AbstractEmissionSpectrum, :GaussianSpectrum, :TabulatedSpectrum, :emission_fraction,
+                     :bin_fractions, :emission_spectrum, :spectral_photons]
+        @test all(in(names(SMLMSim)), vcat(new_names, [:gen_spectral_images, :SpectralImageInfo]))
+        @test all(in(names(SMLMSim.Core)), new_names)
+        @test !(:AbstractLabeling in names(SMLMSim.Core))   # as before this change
     end
 
     @testset "the spectrum on a fluorophore" begin
@@ -511,6 +529,11 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
             gen_spectral_images(λ -> (push!(got, λ); psf), a => g; wavelength_edges=Float32[0.5, nextfloat(0.5f0), 0.75])
             @test got ≈ [(0.5 + Float64(nextfloat(0.5f0))) / 2, (Float64(nextfloat(0.5f0)) + 0.75) / 2] rtol = 1e-15
             @test 0.5 < got[1] < Float64(nextfloat(0.5f0)) < got[2] < 0.75
+            # Rational edges: the center is computed exactly before it becomes a Float64
+            got = Float64[]
+            gen_spectral_images(λ -> (push!(got, λ); psf), a => g; wavelength_edges=[531 // 1000, 532 // 1000])
+            @test got == [0.5315]
+            @test_throws ArgumentError gen_spectral_images(psf, a => g; wavelength_edges=[big"1e400", big"2e400"])
             # A new PSF for every bin still renders correctly, one render per bin
             _, info = gen_spectral_images(λ -> GaussianPSF(0.2 * λ), a; wavelength_edges=edges)
             @test info.n_psfs == 7
@@ -553,6 +576,10 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
             cube, _ = gen_spectral_images(pick, a => narrow_g; wavelength_edges=edges, min_fraction=0, threaded=false)
             @test cube[:, :, 7, :] == fn[7] .* first(gen_images(a, GaussianPSF(0.14)))
             @test sum(cube[:, :, 7, :]) > 0 && far.renders[] > 0
+            # A bin holding exactly min_fraction is rendered; one just below it is not
+            at, _ = gen_spectral_images(psf, a => g; wavelength_edges=edges, min_fraction=fa[3])
+            above, _ = gen_spectral_images(psf, a => g; wavelength_edges=edges, min_fraction=nextfloat(fa[3]))
+            @test at[:, :, 3, :] == fa[3] .* ia && all(iszero, above[:, :, 3, :])
             # A larger cut drops more
             cube, _ = gen_spectral_images(psf, a => g; wavelength_edges=edges, min_fraction=0.1)
             @test [any(!iszero, cube[:, :, k, :]) for k in 1:7] == (fa .>= 0.1)
@@ -695,6 +722,10 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
             @test c[:, :, 3, :] == fa[3] .* first(gen_images(s3, psf))
             e32 = [Emitter2DFit{Float32}(1.0f0, 1.2f0, 700.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0.0f0; frame=1, dataset=1, track_id=1, id=1)]
             c, _ = gen_spectral_images(psf, sp_smld(e32, cam) => g; wavelength_edges=edges)
+            # With all the photons in one bin, the cube rounded to Float32 is gen_images' image
+            whole, _ = gen_spectral_images(psf, sp_smld(e32, cam) => LineSpectrum(0.6); wavelength_edges=[0.5, 0.7])
+            ref32, _ = gen_images(sp_smld(e32, cam), psf)
+            @test eltype(ref32) == Float32 && Float32.(whole[:, :, 1, :]) == ref32
             @test eltype(c) == Float64
             @test sum(c) ≈ 700 * sum(fa) rtol = 1e-3
         end

@@ -15,7 +15,7 @@ Generate camera images from SMLD data using the specified PSF model.
 - `frames=nothing`: Specific frames to generate (default: all frames in smld.n_frames)
 - `support::Union{Real,Tuple{<:Real,<:Real,<:Real,<:Real}}=Inf`: PSF support region size:
   - `Inf` (default): Calculate PSF over the entire image (most accurate but slowest)
-  - `Real`: Circular region with specified radius (in microns) around each emitter
+  - `Real`: Square region of this half-width (in microns) around each emitter
   - `Tuple{<:Real,<:Real,<:Real,<:Real}`: Explicit region as (xmin, xmax, ymin, ymax) in microns
 - `sampling::Int=2`: Supersampling factor for PSF integration
 - `threaded::Bool=true`: Enable multithreading for faster computation

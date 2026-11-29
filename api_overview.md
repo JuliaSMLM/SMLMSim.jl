@@ -243,10 +243,10 @@ measured = TabulatedSpectrum(wavelength=[0.50, 0.52, 0.56, 0.62],
 emission_fraction(green, 0.50, 0.54)        # fraction of photons with wavelength lo <= λ < hi
 bin_fractions(green, edges)                 # the fraction in each bin; edges increasing, any spacing
 
-dye = GenericFluor(photons=1e4, spectrum=green)
 dye = GenericFluor(1e4, [-50.0 50.0; 1e-2 -1e-2]; spectrum=green)   # any rate matrix
+dye = GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=green)
 emission_spectrum(dye)                      # the fluorophore's spectrum, or nothing
-_, info = simulate(StaticSMLMConfig(); molecule=dye)
+_, info = simulate(StaticSMLMConfig(nframes=10); molecule=dye)
 smld = info.smld_model                      # the blinking emitters at their true positions
 emission_spectrum(smld)                     # recorded in metadata["emission_spectrum"]
 spectral_photons(smld, edges)               # n_emitters by n_bins, expected photons
@@ -579,13 +579,14 @@ cube, info = gen_spectral_images(
     frames=nothing,                # Frames to generate (default: all frames)
     support=Inf,                   # PSF support region, as in gen_images
     sampling=2,                    # Supersampling factor for PSF integration
-    threaded=true                  # Multithreading over the different PSFs
+    threaded=true                  # Multithreading over the different PSFs; a PSF type that
+                                   # writes to storage shared between calls needs false
 )
 
 # A PSF that follows wavelength: called once per bin with the bin's center wavelength.
 # Bins that get the same PSF object (===) share one render.
 cube, info = gen_spectral_images(smld_green, smld_red; wavelength_edges=edges) do λ
-    GaussianPSF(round(0.21 * λ / 1.4; digits=3))
+    GaussianPSF(round(0.21 * λ / 1.4; digits=2))   # steps of 10 nm: a few PSFs over the bins
 end
 ```
 
@@ -627,7 +628,7 @@ println("Total photons: $(info.n_photons_total)")
 # 1. Inf (default): Compute PSF over entire image (most accurate but slowest)
 support=Inf
 
-# 2. Real number: Use circular region with given radius around each emitter
+# 2. Real number: Use the square region of this half-width around each emitter
 # Typically 3-5× the PSF width is sufficient for accuracy with better performance
 support=1.0  # 1.0 µm radius around each emitter
 

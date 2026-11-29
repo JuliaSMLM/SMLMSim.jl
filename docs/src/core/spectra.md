@@ -50,10 +50,10 @@ counts: a simulation with it gives the same emitters as one without. The static 
 `emission_spectrum` reads it back.
 
 ```julia
-dye = GenericFluor(photons=1e4, k_off=20.0, k_on=5.0, spectrum=green)
+dye = GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=green)   # on about 90% of the time
 emission_spectrum(dye)    # the spectrum
 
-smld_noisy, info = simulate(StaticSMLMConfig(); molecule=dye)
+smld_noisy, info = simulate(StaticSMLMConfig(nframes=10); molecule=dye)
 smld = info.smld_model    # the blinking emitters at their true positions
 emission_spectrum(smld)   # the same spectrum, recorded in the data set
 ```
@@ -69,8 +69,9 @@ matrix takes the spectrum by keyword as well: `GenericFluor(γ, q; spectrum=gree
 photons times the bin fractions. No noise is drawn.
 
 ```julia
-p = spectral_photons(smld, edges)                      # n_emitters by n_bins
-p = spectral_photons(smld, edges; spectrum=measured)   # with a spectrum given instead
+coarse = range(0.48, 0.75; length=28)                   # 27 bins of 10 nm
+p = spectral_photons(smld, coarse)                      # n_emitters by 27
+p = spectral_photons(smld, coarse; spectrum=measured)   # with a spectrum given instead
 ```
 
 ## Several Species in One Sample
@@ -83,15 +84,17 @@ red = GaussianSpectrum(center=0.670, fwhm=0.040)
 camera = IdealCamera(64, 64, 0.1)
 params = StaticSMLMConfig(nframes=10)
 
-_, info_green = simulate(params; molecule=GenericFluor(photons=1e4, spectrum=green), camera=camera)
-_, info_red   = simulate(params; molecule=GenericFluor(photons=1e4, spectrum=red), camera=camera)
+green_dye = GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=green)
+red_dye   = GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=red)
+_, info_green = simulate(params; molecule=green_dye, camera=camera)
+_, info_red   = simulate(params; molecule=red_dye, camera=camera)
 smld_green, smld_red = info_green.smld_model, info_red.smld_model
 ```
 
 Keep the species apart. SMLMData's `cat_smld` and `merge_smld` keep the first data set's
 metadata, so a data set joined from two species can record only the first one's spectrum.
 `spectral_photons` and `gen_spectral_images` take the spectrum of a joined data set only when it
-is given (`smld => spectrum`).
+is given (`spectral_photons(smld, edges; spectrum=s)`, `gen_spectral_images(psf, smld => s; ...)`).
 
 ## The Cube: Pixels by Wavelength
 
@@ -131,15 +134,16 @@ called once per bin with the bin's center wavelength:
 
 ```julia
 cube, info = gen_spectral_images(smld_green, smld_red; wavelength_edges=edges) do λ
-    GaussianPSF(round(0.21 * λ / 1.4; digits=3))   # width in steps of 1 nm
+    GaussianPSF(round(0.21 * λ / 1.4; digits=2))   # width in steps of 10 nm
 end
-info.n_psfs   # the number of different PSFs over the bins
+info.n_psfs   # 5: the number of different PSFs over the 27 bins
 ```
 
 Rendering costs one image per frame for each species and each different PSF its spectrum
 reaches, not one per bin: bins for which the function returns the same PSF object (`===`) share
-the image. A function that changes the PSF in steps, as above, therefore costs a few renders,
-while one that returns a new PSF for every bin costs as many renders as there are bins. PSFs
+the image. A function that changes the PSF in steps coarser than the bins, as above, therefore
+costs a few renders, while one that returns a new PSF for every bin costs as many renders as
+there are bins. PSFs
 that hold arrays (a spline PSF, a pupil-based PSF) are the same object only if the function
 returns the one it built before, so build those once and look them up.
 
@@ -157,8 +161,7 @@ To render a strip of a simulated field, simulate on the whole field and give the
 
 ```julia
 field = IdealCamera(512, 512, 0.1)                 # 51.2 μm square
-bright = GenericFluor(photons=1e4, k_off=1.0, k_on=100.0, spectrum=green)   # on nearly all the time
-_, info_f = simulate(StaticSMLMConfig(density=2.0, nframes=1); molecule=bright, camera=field)
+_, info_f = simulate(StaticSMLMConfig(density=2.0, nframes=1); molecule=green_dye, camera=field)
 
 # 8 rows by 512 columns, starting 20 μm up the field
 strip = IdealCamera(collect(field.pixel_edges_x), collect(20.0:0.1:20.8))
@@ -174,13 +177,16 @@ whatever the ranges; only explicit edges place a camera.)
 
 ### Speed
 
-For a strip of 8 by 512 pixels with 541 wavelength bins, 4 species, 10,000 emitters of which
-about 370 are within `support=1.0` of the strip, and 13 different PSFs, one call takes about
-0.06 s on one thread and 0.04 s on 8 threads of a 32-thread workstation. With `threaded=true`
-the different PSFs are rendered at the same time; no PSF object is used by two renders at once.
-A PSF type of your own that keeps working storage must be safe to evaluate from several threads,
-as `gen_images` also requires; otherwise pass `threaded=false`. Time grows with the
-number of emitters in reach, the number of different PSFs and the number of pixels.
+For a strip of 8 by 512 pixels with 541 wavelength bins, 4 species, 10,000 emitters in the field
+of which a few hundred are within `support=1.0` of the strip, and 13 different PSFs, one call
+takes about 0.06 s on one thread and 0.04 s on 8 threads of a 32-thread workstation. Time grows
+with the number of emitters in reach, the number of different PSFs and the number of pixels.
+
+With `threaded=true` and several different PSFs, the PSFs are rendered at the same time, each
+PSF object by one thread. This asks more of a PSF type than `gen_images` does, which never runs
+two pixel integrations at once: a PSF type of your own whose evaluation or pixel integration
+writes to storage shared between calls (its own, shared by several PSF objects, or kept by the
+type) needs `threaded=false`. The PSFs of MicroscopePSFs need nothing.
 
 ## Writing Your Own Spectrum
 

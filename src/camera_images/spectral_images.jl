@@ -7,6 +7,14 @@ _sample_smld(s::Pair) = first(s)
 _sample_spectrum(s::SMLD) = _spectrum_of(s, nothing)
 _sample_spectrum(s::Pair) = last(s)
 
+# The center of a bin as a Float64, computed in the edges' own numbers where those are exact
+# (rationals, integers) or wider than Float64, and in Float64 for narrower floats
+function _bin_center(lo::AbstractFloat, hi::AbstractFloat)
+    T = promote_type(typeof(lo), typeof(hi), Float64)
+    return Float64(T(lo) + (T(hi) - T(lo)) / 2)
+end
+_bin_center(lo::Real, hi::Real) = Float64(lo + (hi - lo) / 2)
+
 # The PSF of each wavelength bin: the distinct PSFs, and for each bin the index of its PSF.
 # Bins whose PSF is the same object (===) share one render.
 _bin_psfs(psf::AbstractPSF, centers::Vector{Float64}) = (AbstractPSF[psf], ones(Int, length(centers)))
@@ -113,13 +121,16 @@ are added; apply an instrument's own optics to the cube, then `poisson_noise` or
   which its PSF is computed. An emitter outside the pixel grid still contributes the part of
   that region that lies on the grid; one whose region misses the grid contributes nothing.
 - `sampling::Int=2`: supersampling factor for PSF integration
-- `threaded::Bool=true`: use multithreading: over the different PSFs when there are several
-  (no PSF object is used by two renders at once), otherwise within the pixel integration, as in
-  `gen_images`. The result is the same as without. With only two or three different PSFs, at
-  most that many threads work. A failure in a threaded render arrives wrapped in a
-  `TaskFailedException`, which holds the original error and where it was thrown. As for `gen_images`, this needs PSFs that
-  can be evaluated from several threads at once, which those of MicroscopePSFs can; for a PSF
-  type that keeps working storage of its own (or several PSFs that share it), pass `false`.
+- `threaded::Bool=true`: use multithreading: over the different PSFs when there are several,
+  otherwise within the pixel integration, as in `gen_images`. For the PSFs of MicroscopePSFs the
+  result is the same as without. With several PSFs, the pixel integration runs for different PSF
+  objects at the same time, which `gen_images` never does (no single PSF object is given to two
+  renders at once). A PSF type whose evaluation or pixel integration writes to storage shared
+  between calls (its own, shared by several PSF objects, or kept by the type) needs
+  `threaded=false`, even if it works in `gen_images` with threads. With only two or three
+  different PSFs, at most that many threads work. With several PSFs, a failure in a render
+  arrives as a `CompositeException` of `TaskFailedException`s, each holding the original error
+  and where it was thrown; with one PSF, as the pixel integration reports it.
 
 # Returns
 - `cube`: expected photons, dimensions `[height, width, n_bins, n_frames]`. It holds that many
@@ -128,23 +139,27 @@ are added; apply an instrument's own optics to the cube, then `poisson_noise` or
   in the bin, summed over the species that hold at least `min_fraction` of their photons in the
   bin: exactly when that image is computed in `Float64`, and to `Float32` rounding when the
   records are `Float32` (`gen_images` rounds its image to the records' type; the cube does not).
+  This is for records of one number type; a data set that mixes them is rendered, in `Float64`,
+  without that comparison.
 - `info`: [`SpectralImageInfo`](@ref)
 
 # Example
 ```julia
-green = GenericFluor(photons=1e4, spectrum=GaussianSpectrum(center=0.52, fwhm=0.035))
-red   = GenericFluor(photons=1e4, spectrum=GaussianSpectrum(center=0.67, fwhm=0.040))
+# Two dyes that are on about 90% of the time
+green = GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=GaussianSpectrum(center=0.52, fwhm=0.035))
+red   = GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=GaussianSpectrum(center=0.67, fwhm=0.040))
 cam = IdealCamera(64, 64, 0.1)
-_, info_a = simulate(StaticSMLMConfig(); molecule=green, camera=cam)
-_, info_b = simulate(StaticSMLMConfig(); molecule=red, camera=cam)
+params = StaticSMLMConfig(nframes=10)
+_, info_a = simulate(params; molecule=green, camera=cam)
+_, info_b = simulate(params; molecule=red, camera=cam)
 a, b = info_a.smld_model, info_b.smld_model   # the blinking emitters at their true positions
 
 edges = range(0.48, 0.75; length=28)
-cube, info = gen_spectral_images(GaussianPSF(0.13), a, b; wavelength_edges=edges, frames=1:10)
+cube, info = gen_spectral_images(GaussianPSF(0.13), a, b; wavelength_edges=edges)
 
-# A PSF whose width follows wavelength
-cube, info = gen_spectral_images(a, b; wavelength_edges=edges, frames=1:10) do λ
-    GaussianPSF(round(0.21 * λ / 1.4; digits=3))
+# A PSF whose width follows wavelength in steps of 10 nm: 5 different PSFs over the 27 bins
+cube, info = gen_spectral_images(a, b; wavelength_edges=edges) do λ
+    GaussianPSF(round(0.21 * λ / 1.4; digits=2))
 end
 ```
 """
@@ -177,10 +192,9 @@ function gen_spectral_images(psf, samples::SpectralSample...;
     fractions = [bin_fractions(_sample_spectrum(s), wavelength_edges) for s in samples]
     n_bins = length(wavelength_edges) - 1
     i0 = firstindex(wavelength_edges)
-    centers = map(1:n_bins) do k
-        lo, hi = Float64(wavelength_edges[i0+k-1]), Float64(wavelength_edges[i0+k])
-        lo + (hi - lo) / 2
-    end
+    centers = Float64[_bin_center(wavelength_edges[i0+k-1], wavelength_edges[i0+k]) for k in 1:n_bins]
+    all(isfinite, centers) ||
+        throw(ArgumentError("a wavelength bin's center is not finite as a Float64"))
     psfs, psf_index = _bin_psfs(psf, centers)
 
     if frames === nothing

@@ -53,7 +53,9 @@ end
     GaussianSpectrum(; center, fwhm)
 
 An emission spectrum that is Gaussian in wavelength, with its peak at `center` and full width at
-half maximum `fwhm`, both in μm.
+half maximum `fwhm`, both in μm. The Gaussian is normalized over the whole wavelength axis, so
+one as wide as its center wavelength would put photons below zero wavelength; emission spectra
+are much narrower than that.
 
 # Example
 ```julia
@@ -115,16 +117,17 @@ struct TabulatedSpectrum <: AbstractEmissionSpectrum
             throw(ArgumentError("wavelength and intensity must have the same length, got $n and $(length(intensity))"))
         n >= 2 || throw(ArgumentError("a tabulated spectrum needs at least 2 samples, got $n"))
         w = collect(Float64, wavelength)
-        v = collect(Float64, intensity)
         all(isfinite, w) && w[1] > 0 ||
             throw(ArgumentError("wavelengths must be finite and positive (μm)"))
         all(i -> w[i] < w[i+1], 1:n-1) ||
             throw(ArgumentError("wavelengths must be strictly increasing"))
-        all(x -> isfinite(x) && x >= 0, v) ||
+        all(x -> isfinite(x) && x >= 0, intensity) ||
             throw(ArgumentError("intensities must be finite and not negative"))
-        peak = maximum(v)
+        peak = maximum(intensity)
         peak > 0 || throw(ArgumentError("the spectrum must have a positive area: every intensity is 0"))
-        v ./= peak   # first to the peak, so that the area of a curve of very large values is finite
+        # Scaled to the peak in the numbers given, before they become Float64: the units of the
+        # intensities, however large or small, then do not matter
+        v = collect(Float64, intensity ./ peak)
         area = sum((w[i+1] - w[i]) * (v[i] + v[i+1]) / 2 for i in 1:n-1)
         isfinite(area) && area > 0 ||
             throw(ArgumentError("the spectrum must have a positive, finite area"))
@@ -247,12 +250,14 @@ The expected photons of each emitter record in each wavelength bin: entry `[i, k
 [`bin_fractions`](@ref) for `edges`). No noise is drawn.
 
 `spectrum` defaults to the one recorded in the data set (`emission_spectrum(smld)`), which the
-static `simulate` and `kinetic_model` record when the molecule has a spectrum.
+static `simulate` and `kinetic_model` record when the molecule has a spectrum. A data set joined
+from several (`cat_smld`, `merge_smld`) keeps only the first one's recorded spectrum, so its
+spectrum must be given.
 
 # Example
 ```julia
-dye = GenericFluor(photons=1e4, spectrum=GaussianSpectrum(center=0.67, fwhm=0.04))
-_, info = simulate(StaticSMLMConfig(); molecule=dye)
+dye = GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=GaussianSpectrum(center=0.67, fwhm=0.04))
+_, info = simulate(StaticSMLMConfig(nframes=10); molecule=dye)
 p = spectral_photons(info.smld_model, range(0.60, 0.75; length=31))   # n_emitters by 30
 ```
 """

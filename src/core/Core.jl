@@ -46,15 +46,14 @@ export
     # Concrete molecule types
     GenericFluor,
 
-# Export emission spectrum types and functions
-export
+    # Emission spectrum types and functions
     AbstractEmissionSpectrum,
     GaussianSpectrum,
     TabulatedSpectrum,
     emission_fraction,
     bin_fractions,
     emission_spectrum,
-    spectral_photons
+    spectral_photons,
 
 # Export labeling types and functions
 export
