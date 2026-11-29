@@ -22,6 +22,9 @@ Through 0.7.3 a Float32 rate matrix with a Float64 time failed with a method err
 - `q::Array{<:AbstractFloat}`: Rate matrix where q[i,j] for i≠j is the transition rate from state i to j,
   and q[i,i] is the negative exit rate from state i. Default: standard 2-state model with
   on->off rate of 50Hz and off->on rate of 1e-2Hz
+- `spectrum::Union{Nothing, AbstractEmissionSpectrum}`: Emission spectrum, or `nothing` (default)
+  for a fluorophore without one. It does not change blinking or photon counts; it is recorded in
+  the simulated data set and read by `spectral_photons` and `gen_spectral_images`.
 
 # Examples
 ```julia
@@ -33,16 +36,26 @@ fluor = GenericFluor(1e5, [-50.0 50.0; 1e-2 -1e-2])
 
 # Create a fluorophore using the 2-state keyword constructor
 fluor = GenericFluor(; photons=1e5, k_off=10.0, k_on=1e-1)
+
+# Give it an emission spectrum
+fluor = GenericFluor(; photons=1e5, spectrum=GaussianSpectrum(center=0.67, fwhm=0.04))
 ```
 """
 struct GenericFluor <: Molecule
     γ::AbstractFloat
     q::Array{<:AbstractFloat}
+    spectrum::Union{Nothing,AbstractEmissionSpectrum}
 end
+
+# The two-argument form, as before the spectrum field: no spectrum
+GenericFluor(γ::AbstractFloat, q::Array{<:AbstractFloat}) = GenericFluor(γ, q, nothing)
+
+emission_spectrum(::Molecule) = nothing
+emission_spectrum(fluor::GenericFluor) = fluor.spectrum
 
 
 """
-    GenericFluor(; photons::Real=1e5, k_off::Real=50.0, k_on::Real=1e-2)
+    GenericFluor(; photons::Real=1e5, k_off::Real=50.0, k_on::Real=1e-2, spectrum=nothing)
 
 Create a simple two-state (on/off) fluorophore with specified parameters.
 
@@ -50,6 +63,7 @@ Create a simple two-state (on/off) fluorophore with specified parameters.
 - `photons::Real`: Photon emission rate in photons/s
 - `k_off::Real`: Off-switching rate (on→off) in s⁻¹
 - `k_on::Real`: On-switching rate (off→on) in s⁻¹
+- `spectrum::Union{Nothing, AbstractEmissionSpectrum}`: Emission spectrum (default: none)
 
 # Details
 Creates a fluorophore with a 2-state model and the specified rates.
@@ -67,7 +81,8 @@ For typical dSTORM, k_on << k_off gives low duty cycle (mostly dark, brief blink
 function GenericFluor(;
     photons::Real=1e5,
     k_off::Real=50.0,
-    k_on::Real=1e-2
+    k_on::Real=1e-2,
+    spectrum::Union{Nothing,AbstractEmissionSpectrum}=nothing
 )
     photons = photons isa AbstractFloat ? photons : Float64(photons)
     k_off = k_off isa AbstractFloat ? k_off : Float64(k_off)
@@ -75,7 +90,7 @@ function GenericFluor(;
     # Create rate matrix for 2-state system
     q = [-k_off k_off; k_on -k_on]
     
-    return GenericFluor(photons, q)
+    return GenericFluor(photons, q, spectrum)
 end
 
 function Base.show(io::IO, fluor::GenericFluor)
@@ -101,5 +116,8 @@ function Base.show(io::IO, ::MIME"text/plain", fluor::GenericFluor)
         if i < n_states
             println(io)
         end
+    end
+    if fluor.spectrum !== nothing
+        print(io, "\n  Emission spectrum = ", fluor.spectrum)
     end
 end

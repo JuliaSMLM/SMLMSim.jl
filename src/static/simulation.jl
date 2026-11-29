@@ -24,6 +24,10 @@ and localization uncertainty.
 - `pattern::Pattern`: Pattern to use (default depends on params.ndims)
 - `labeling::AbstractLabeling`: Labeling strategy for fluorophore attachment (default: FixedLabeling() = 1 per site)
 - `molecule::Molecule`: Fluorophore model for blinking simulation
+  When it has an emission spectrum (`GenericFluor(; spectrum=...)`), the spectrum is recorded in
+  `metadata["emission_spectrum"]` of the returned data set and of `info.smld_true` and
+  `info.smld_model`, where `spectral_photons` and `gen_spectral_images` read it. A molecule without
+  one adds no key, and the output is unchanged.
 - `camera::Union{Nothing, AbstractCamera}=nothing`: Camera model for detection simulation.
   Defaults to an SMLD's camera, when it has one, otherwise
   `IdealCamera(1:128, 1:128, 0.1)`.
@@ -165,6 +169,9 @@ function simulate(params::StaticSMLMConfig;
     metadata = Dict{String,Any}(
         "simulation_parameters" => params
     )
+    # A molecule's emission spectrum is recorded in every data set of the run
+    spectrum = emission_spectrum(molecule)
+    spectrum === nothing || (metadata["emission_spectrum"] = spectrum)
 
     # Process starting conditions if provided
     if starting_conditions !== nothing

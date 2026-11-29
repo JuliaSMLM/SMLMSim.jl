@@ -63,6 +63,8 @@ include("interface.jl")
 # Import specific functions from Core
 using .Core: CTMC, get_state, get_next, intensity_trace, kinetic_model
 using .Core: Molecule, GenericFluor, Pattern, Pattern2D, Pattern3D
+using .Core: AbstractEmissionSpectrum, GaussianSpectrum, TabulatedSpectrum
+using .Core: emission_fraction, bin_fractions, emission_spectrum, spectral_photons
 using .Core: Nmer2D, Nmer3D, Line2D, Line3D, Nanoruler2D, Nanoruler3D, uniform2D, uniform3D, rotate!
 using .Core: SMLMSimParams
 using .Core: get_track, get_num_tracks, get_tracks # Track utility functions
@@ -86,7 +88,7 @@ using .InteractionDiffusion: DiffusionSMLMConfig, get_dimers, frame_dimer_truth,
 using .StaticSMLM: StaticSMLMConfig, apply_noise
 
 # Import from CameraImages
-using .CameraImages: gen_images, gen_image, poisson_noise, poisson_noise!, scmos_noise, scmos_noise!
+using .CameraImages: gen_images, gen_image, gen_spectral_images, poisson_noise, poisson_noise!, scmos_noise, scmos_noise!
 
 # Add this line to import the simulate methods
 using .InteractionDiffusion: simulate
@@ -157,6 +159,15 @@ export
     # Concrete molecule types
     GenericFluor,
 
+    # Emission spectra
+    AbstractEmissionSpectrum,
+    GaussianSpectrum,
+    TabulatedSpectrum,
+    emission_fraction,
+    bin_fractions,
+    emission_spectrum,
+    spectral_photons,
+
     # Static SMLM types
     StaticSMLMConfig,
     apply_noise
@@ -185,6 +196,7 @@ export
 export
     gen_images,
     gen_image,
+    gen_spectral_images,
     poisson_noise,
     poisson_noise!,
     scmos_noise,
@@ -193,6 +205,7 @@ export
 # Info types
     SimInfo,
     ImageInfo,
+    SpectralImageInfo,
 
 # API overview
     api

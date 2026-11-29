@@ -115,3 +115,45 @@ function ImageInfo(;
 )
     ImageInfo(elapsed_s, backend, device_id, frames_generated, n_photons_total, output_size)
 end
+
+"""
+    SpectralImageInfo
+
+Metadata from `gen_spectral_images`.
+
+# Fields
+- `elapsed_s::Float64`: Wall-clock time in seconds
+- `backend::Symbol`: Computation backend (`:cpu`)
+- `device_id::Int`: Device identifier (-1 for CPU)
+- `frames_generated::Int`: Number of frames generated
+- `n_photons_total::Float64`: Photons emitted by the rendered emitter records, at all
+  wavelengths; the cube holds less when light falls outside the wavelength bins, the pixel grid
+  or the PSF support
+- `output_size::NTuple{4,Int}`: Cube dimensions (height, width, n_bins, n_frames)
+- `n_psfs::Int`: Number of distinct PSFs over the wavelength bins (1 for a single PSF). Each
+  species is rendered once per frame for each PSF its spectrum reaches.
+"""
+struct SpectralImageInfo <: AbstractSMLMInfo
+    # Common fields
+    elapsed_s::Float64
+    backend::Symbol
+    device_id::Int
+
+    # Spectral image generation specific
+    frames_generated::Int
+    n_photons_total::Float64
+    output_size::NTuple{4,Int}
+    n_psfs::Int
+end
+
+function SpectralImageInfo(;
+    elapsed_s::Float64=0.0,
+    backend::Symbol=:cpu,
+    device_id::Int=-1,
+    frames_generated::Int=0,
+    n_photons_total::Float64=0.0,
+    output_size::NTuple{4,Int}=(0,0,0,0),
+    n_psfs::Int=0
+)
+    SpectralImageInfo(elapsed_s, backend, device_id, frames_generated, n_photons_total, output_size, n_psfs)
+end

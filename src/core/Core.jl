@@ -26,6 +26,7 @@ using Printf
 # using ..SMLMSim
 
 include("abstract_types.jl")
+include("spectra.jl")
 include("molecules.jl")
 include("labeling.jl")
 include("patterns.jl")
@@ -44,6 +45,16 @@ export
 
     # Concrete molecule types
     GenericFluor,
+
+# Export emission spectrum types and functions
+export
+    AbstractEmissionSpectrum,
+    GaussianSpectrum,
+    TabulatedSpectrum,
+    emission_fraction,
+    bin_fractions,
+    emission_spectrum,
+    spectral_photons
 
 # Export labeling types and functions
 export

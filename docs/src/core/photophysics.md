@@ -232,6 +232,12 @@ drawn for each `(dataset, track_id)`. Without it no random number is drawn for b
 neither key is added; `kinetic_model` drops the values an earlier `brightness` run wrote under
 them from its input's metadata.
 
+## Emission Spectrum
+
+A fluorophore can carry an emission spectrum, `GenericFluor(; spectrum=GaussianSpectrum(center=0.67, fwhm=0.04))`.
+It does not change blinking or photon counts; it is recorded in the simulated data set and used
+to divide photons over wavelength. See [Emission Spectra](@ref).
+
 ## Photophysical Parameters and Duty Cycle
 
 The photophysical properties determine the "duty cycle" - the fraction of time a fluorophore is in the ON state:
