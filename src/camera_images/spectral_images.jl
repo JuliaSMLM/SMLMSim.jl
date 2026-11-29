@@ -128,9 +128,9 @@ instrument's own optics to the cube, then `poisson_noise` or `scmos_noise`.
   to the records' number type.
 - With `threaded=true` and several different PSFs, the PSFs are rendered at the same time,
   each PSF object in one render at a time, and the result is the same as without for the
-  PSFs of MicroscopePSFs. A PSF type that writes to storage shared between calls (its own, shared
-  by several PSF objects, or kept by the type) needs `threaded=false`. An error raised on
-  another thread may arrive wrapped in a `CompositeException`.
+  PSFs of MicroscopePSFs. A PSF type that writes to storage shared between calls (its own,
+  shared by several PSF objects, or kept by the type) needs `threaded=false`. An error
+  raised on another thread may arrive wrapped in a `CompositeException`.
 - The cube holds `height * width * n_bins * n_frames` values: with many bins, choose
   `frames` and a `camera` so that it fits in memory.
 
