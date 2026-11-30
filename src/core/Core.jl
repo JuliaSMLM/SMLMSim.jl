@@ -55,7 +55,7 @@ export
     bin_fractions,
     emission_spectrum,
     SpectralSample,
-    spectral_photons,
+    spectral_photons
 
 # Export labeling types and functions
 export
