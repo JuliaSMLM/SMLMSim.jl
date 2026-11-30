@@ -377,18 +377,23 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
             in(names(SMLMSim)),
             vcat(new_names, [:gen_spectral_images, :SpectralImageInfo]),
         )
-        # The Core module exports them as well, and nothing else new. This is the list of
-        # its exports before the spectra; a name added to Core on purpose is added here too.
-        core_before = [
-            :CTMC, :Core, :GenericFluor, :Line2D, :Line3D, :Molecule, :Nanoruler2D,
-            :Nanoruler3D, :Nmer2D, :Nmer3D, :Pattern, :Pattern2D, :Pattern3D,
-            :SMLMSimParams,
-            :compute_equilibrium_distribution, :export, :get_next, :get_num_tracks,
-            :get_state,
-            :get_track, :get_tracks, :intensity_trace, :kinetic_model, :rotate!,
+        # The Core module exports them as well. This is the whole list of its other exports;
+        # a name added to Core on purpose is added here too.
+        core_other = [
+            :AbstractLabeling, :BinomialLabeling, :CTMC, :Core, :FixedLabeling,
+            :GenericFluor, :Line2D, :Line3D, :Molecule, :Nanoruler2D, :Nanoruler3D,
+            :Nmer2D, :Nmer3D, :Pattern, :Pattern2D, :Pattern3D, :PoissonLabeling,
+            :SMLMSimParams, :apply_labeling, :compute_equilibrium_distribution,
+            :get_next, :get_num_tracks, :get_state, :get_track, :get_tracks,
+            :intensity_trace, :kinetic_model, :n_fluorophores, :rotate!,
             :sample_discrete, :uniform2D, :uniform3D,
         ]
-        @test sort(names(SMLMSim.Core)) == sort(vcat(core_before, new_names))
+        @test sort(names(SMLMSim.Core)) == sort(vcat(core_other, new_names))
+        # Every exported name is defined: a comma left after the last name of an export
+        # list joins it to the next `export` line, which exports the word `export` and
+        # drops the names after it
+        @test all(n -> isdefined(SMLMSim.Core, n), names(SMLMSim.Core))
+        @test all(n -> isdefined(SMLMSim, n), names(SMLMSim))
     end
 
     @testset "the spectrum on a fluorophore" begin
