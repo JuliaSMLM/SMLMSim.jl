@@ -10,6 +10,7 @@ All simulations use consistent physical units:
 - Time: seconds (s)
 - Diffusion coefficients: μm²/s
 - Rate constants: s⁻¹
+- Wavelengths: microns (μm), as in MicroscopePSFs
 
 ### Core Components
 - **Patterns**: Spatial arrangements of molecules (e.g., oligomers, lines)
@@ -28,6 +29,7 @@ All simulations use consistent physical units:
 - `AbstractSMLMInfo`: Base type for info structs (from SMLMData)
   - `SimInfo`: Metadata and intermediate results from simulation functions
   - `ImageInfo`: Metadata from image generation functions
+  - `SpectralImageInfo`: Metadata from `gen_spectral_images`
 
 - `Pattern`: Base type for all molecular patterns
   - `Pattern2D`: Base type for 2D patterns
@@ -46,6 +48,10 @@ All simulations use consistent physical units:
 
 - `Molecule`: Base type for all photophysical models
   - `GenericFluor`: General fluorophore with kinetic state model
+
+- `AbstractEmissionSpectrum`: Base type for emission spectra (one required method: `emission_fraction`)
+  - `GaussianSpectrum`: Gaussian in wavelength (center, full width at half maximum)
+  - `TabulatedSpectrum`: A sampled curve, such as a measured spectrum
 
 - `AbstractDiffusingEmitter`: Base type for diffusing emitters
   - `DiffusingEmitter2D`: 2D emitter with diffusion state
@@ -180,6 +186,22 @@ struct ImageInfo <: AbstractSMLMInfo
 end
 ```
 
+#### SpectralImageInfo
+
+Metadata from `gen_spectral_images()`, the second element of its returned tuple.
+
+```julia
+struct SpectralImageInfo <: AbstractSMLMInfo
+    elapsed_s::Float64              # Wall-clock time in seconds
+    backend::Symbol                 # Computation backend (:cpu)
+    device_id::Int                  # Device identifier (-1 for CPU)
+    frames_generated::Int           # Number of frames generated
+    n_photons_total::Float64        # Photons of the selected records, at all wavelengths
+    output_size::NTuple{4,Int}      # Cube dimensions (H, W, bins, T)
+    n_psfs::Int                     # Number of different PSFs over the wavelength bins
+end
+```
+
 ### Fluorophore Models
 
 #### GenericFluor
@@ -201,8 +223,48 @@ The Float64 path keeps the same random draws and photon counts.
 struct GenericFluor <: Molecule
     γ::AbstractFloat     # Photon emission rate in Hz
     q::Array{<:AbstractFloat}  # Rate matrix for state transitions
+    spectrum::Union{Nothing,AbstractEmissionSpectrum}  # Emission spectrum (default: none)
 end
 ```
+
+The keyword constructor takes the two rates of a two-state model, or any rate matrix as `q`
+(giving both throws `ArgumentError`), and an optional emission spectrum. The spectrum does not
+change blinking or photon counts.
+
+```julia
+GenericFluor(photons=1e4, k_off=50.0, k_on=1e-2)
+GenericFluor(photons=1e4, q=[-60.0 50.0 10.0; 5.0 -5.0 0.0; 0.1 0.0 -0.1])   # on, off, dark
+GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=GaussianSpectrum(center=0.52, fwhm=0.035))
+```
+
+### Emission Spectra
+
+How a fluorophore's photons are divided over wavelength (μm). A spectrum is normalized: its
+fraction over all wavelengths is 1. Wavelength edges and tabulated samples are used as Float64.
+
+```julia
+green = GaussianSpectrum(center=0.520, fwhm=0.035)   # peak and full width at half maximum, μm
+measured = TabulatedSpectrum(wavelength=[0.50, 0.52, 0.56, 0.62],
+                             intensity=[0.0, 1.0, 0.4, 0.0])   # linear between samples
+
+emission_fraction(green, 0.50, 0.54)   # fraction of photons with wavelength lo <= λ < hi
+bin_fractions(green, edges)            # the fraction in each bin; edges increasing, any spacing
+
+dye = GenericFluor(photons=1e4, k_off=1.0, k_on=10.0, spectrum=green)
+emission_spectrum(dye)                 # the fluorophore's spectrum, or nothing
+
+# A data set holds one species. It is paired with what its emitters emit, a spectrum or a
+# fluorophore that has one (SpectralSample):
+_, info = simulate(StaticSMLMConfig(nframes=10); molecule=dye)
+smld = info.smld_model                 # the blinking emitters at their true positions
+spectral_photons(smld => dye, edges)        # n_emitters by n_bins, expected photons
+spectral_photons(smld => measured, edges)   # the same records, another spectrum
+```
+
+A spectrum type defined in another package subtypes `AbstractEmissionSpectrum` and adds one
+method, `SMLMSim.emission_fraction(spectrum, lo, hi)`; `bin_fractions`, `spectral_photons` and
+`gen_spectral_images` then accept it. A `Molecule` type of another package declares its spectrum
+with a method of `SMLMSim.emission_spectrum`.
 
 ### Labeling Strategies
 
@@ -507,6 +569,41 @@ smld_noisy_3d = apply_noise(smld_model_3d, [0.13, 0.13, 0.39])  # [x, y, z] widt
 
 ### Image Generation
 
+#### gen_spectral_images
+
+Render one or more fluorophore species into a cube of expected photons over camera pixels and
+wavelength bins. Returns a tuple: `(cube, SpectralImageInfo)` with `cube[y, x, bin, frame]`,
+an `Array{Float64,4}`. No noise and no background are added.
+
+```julia
+cube, info = gen_spectral_images(
+    psf,                           # an AbstractPSF, or a function of wavelength (μm) returning one
+    smld_green => green_dye,       # one pair per species: smld => fluorophore with a spectrum,
+    smld_red => red_spectrum;      # or smld => spectrum
+    wavelength_edges=edges,        # bin edges in μm, increasing, any spacing (required)
+    min_fraction=1e-12,            # a species adds nothing to a bin holding less of its photons
+    camera=nothing,                # pixel grid to render onto (default: the data sets' own)
+    dataset=1,                     # Dataset number to render
+    frames=nothing,                # Frames to generate (default: all frames)
+    support=Inf,                   # PSF support region, as in gen_images
+    sampling=2,                    # Supersampling factor for PSF integration
+    threaded=true                  # Multithreading over the different PSFs; a PSF type that
+                                   # writes to storage shared between calls needs false
+)
+
+# A PSF that follows wavelength: called once per bin with the bin's center wavelength.
+# Bins that get the same PSF object (===) share one render, so build the PSFs once.
+airy = Dict(n => AiryPSF(1.4, 0.02n) for n in 24:38)   # one for every 20 nm
+cube, info = gen_spectral_images(smld_green => green_dye; wavelength_edges=edges) do λ
+    airy[round(Int, λ / 0.02)]
+end
+```
+
+A number given as `support` is the half-width of the square region around each emitter over which
+its PSF is computed; an emitter outside the pixel grid still contributes the part of that region
+that lies on the grid. To render a strip of a simulated field with the light from outside it,
+give the strip as `camera`, built from explicit pixel edges.
+
 #### gen_images
 
 Generate camera images from SMLD data using the specified PSF model.
@@ -541,9 +638,9 @@ println("Total photons: $(info.n_photons_total)")
 # 1. Inf (default): Compute PSF over entire image (most accurate but slowest)
 support=Inf
 
-# 2. Real number: Use circular region with given radius around each emitter
+# 2. Real number: Use the square region of this half-width around each emitter
 # Typically 3-5× the PSF width is sufficient for accuracy with better performance
-support=1.0  # 1.0 µm radius around each emitter
+support=1.0  # 1.0 µm to each side of each emitter
 
 # 3. Tuple (xmin, xmax, ymin, ymax): Explicit region in microns
 support=(4.0, 6.0, 4.0, 6.0)  # Only compute PSF within this region

@@ -15,8 +15,9 @@ SMLMSim provides tools for generating single molecule localization microscopy da
 - Accurate localization uncertainty based on photon counts
 - Diffusion and interactions between molecules
 - Microscope image generation with configurable PSFs
+- Emission spectra: fluorophore species rendered into images over wavelength
 
-All simulations use physical units, with coordinates in microns and time in seconds, allowing for direct comparison with experimental data.
+All simulations use physical units, with coordinates and wavelengths in microns and time in seconds, allowing for direct comparison with experimental data.
 
 ## Simulation Types
 

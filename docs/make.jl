@@ -24,6 +24,7 @@ makedocs(;
             "Patterns" => "core/patterns.md",
             "Labeling" => "core/labeling.md",
             "Photophysics" => "core/photophysics.md",
+            "Emission Spectra" => "core/spectra.md",
             "Localization Uncertainty" => "core/noise.md"
         ],
         "Static SMLM" => [

@@ -260,6 +260,17 @@ images, img_info = gen_images(smld_model, psf, support=Inf)
 
 Reducing the support region can significantly improve performance for large datasets at the cost of some accuracy. For most PSFs, a support radius of 3-5 times the PSF width (σ) is sufficient (typically 0.5-1.0 μm for a standard SMLM PSF).
 
+## Images over Wavelength
+
+`gen_spectral_images` renders a sample of several fluorophore species into a cube of expected
+photons over camera pixels and wavelength bins, `cube[y, x, bin, frame]`. Each data set is paired
+with its fluorophore, whose emission spectrum divides the photons over wavelength. See [Emission Spectra](@ref).
+
+```julia
+cube, info = gen_spectral_images(psf, smld_green => green_dye, smld_red => red_dye;
+                                 wavelength_edges=range(0.48, 0.75; length=28))
+```
+
 ## Working with Image Stacks
 
 The generated images can be visualized using various Julia plotting libraries:
