@@ -63,8 +63,13 @@ end
 
 """
     CTMC(q::Array{T}, simulation_time::T, state1::Int) where {T<:AbstractFloat}
+    CTMC(q::AbstractArray{<:Real}, simulation_time::Real, state1::Integer)
 
 Construct a Continuous Time Markov Chain simulation from a rate matrix.
+
+Rates and time of different number types (Float32 rates with a Float64 time, or integer
+rates) are converted to the floating point type they promote to, which is the `T` of the
+result.
 
 # Arguments
 - `q::Array{T}`: Rate matrix where q[i,j] for i≠j is the transition rate from state i to j,
@@ -165,6 +170,15 @@ function CTMC(q::Array{T}, simulation_time::T, state1::Int) where {T<:AbstractFl
         currentstate = newstate
     end
     return CTMC(simulation_time, transition_times, states)
+end
+
+# Rates and time of different number types (Float32 rates with a Float64 time, integer
+# rates): both are converted to the floating point type they promote to, as `intensity_trace`
+# does. Through 0.7.3 this was a MethodError.
+function CTMC(q::AbstractArray{<:Real}, simulation_time::Real, state1::Integer)
+    T = float(promote_type(mapreduce(typeof, promote_type, q; init=Union{}),
+                           typeof(simulation_time)))
+    return CTMC(Array{T}(q), T(simulation_time), Int(state1))
 end
 
 """

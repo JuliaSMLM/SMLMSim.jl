@@ -33,6 +33,10 @@ Generate camera images from SMLD data using the specified PSF model.
     - info: ImageInfo containing timing and image statistics
 
 # Performance Note
+The emitters are sorted into their frames in one pass, so a long movie costs in proportion
+to its emitters and frames; through 0.7.3 each frame searched every emitter, so the cost grew
+with the square of the movie length.
+
 For the `support` parameter, using a finite radius (typically 3-5× the PSF width)
 provides a good balance between accuracy and performance. For example, with a PSF
 width of 0.15μm, a support radius of 0.5-1.0μm is usually sufficient.
@@ -76,10 +80,15 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
     # Track total photons
     n_photons_total = 0.0
 
+    # The emitters of each frame, grouped in one pass and in their order in the SMLD, so the
+    # cost grows with the number of emitters, not with emitters times frames (through 0.7.3
+    # every frame filtered the whole list)
+    by_frame = _emitters_by_frame(dataset_emitters)
+    no_emitters = similar(dataset_emitters, 0)
+
     # Process each frame individually
     for (i, frame_num) in enumerate(frames)
-        # Filter emitters for this frame
-        frame_emitters = filter(e -> e.frame == frame_num, dataset_emitters)
+        frame_emitters = get(by_frame, frame_num, no_emitters)
 
         # Add background to all images
         images[:,:,i] .+= bg
@@ -147,6 +156,15 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
     )
 
     return images, info
+end
+
+# The emitters of each frame number, each list in the order of `emitters`
+function _emitters_by_frame(emitters::AbstractVector{E}) where {E}
+    by_frame = Dict{Int,Vector{E}}()
+    for e in emitters
+        push!(get!(() -> E[], by_frame, e.frame), e)
+    end
+    return by_frame
 end
 
 """
