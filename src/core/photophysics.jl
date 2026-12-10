@@ -68,10 +68,10 @@ function intensity_trace(f::GenericFluor, nframes::Int, framerate::Real; state1=
     recording_time = nframes / framerate
     simulation_time = burn_in + recording_time
 
-    # generate CTMC for full duration (burn_in + recording)
-    T = promote_type(eltype(f.q), typeof(simulation_time))
-    q = eltype(f.q) === T ? f.q : T.(f.q)
-    ctmc = CTMC(q, T(simulation_time), state1)
+    # generate CTMC for full duration (burn_in + recording), in the number type that the
+    # rates and the time promote to
+    ctmc = CTMC(f.q, simulation_time, state1)
+    T = typeof(ctmc.simulation_time)
 
     # generate integrated photons (recording starts after burn_in)
     exptime = 1 / framerate

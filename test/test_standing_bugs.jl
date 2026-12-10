@@ -1,4 +1,4 @@
-using SMLMSim, Test, Random, Statistics, Distributions, MicroscopePSFs
+using SMLMSim, Test, Random, Statistics, Distributions, MicroscopePSFs, Pkg, TOML
 
 fit2(x, y; kwargs...) = Emitter2DFit{Float64}(x, y, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0; kwargs...)
 fit3(x, y, z; kwargs...) = Emitter3DFit{Float64}(x, y, z, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0; kwargs...)
@@ -641,4 +641,105 @@ end
         # Without timestamps: (4 - 2) / 10 + (9 - 5) / 10, with one break.
         @test analyze_dimer_lifetime(BasicSMLD(reordered, camera, 9, 1, metadata)) ≈ 0.6
     end
+end
+
+# An emitter that counts how often its frame number is read, to measure the render's search
+const FRAME_READS = Ref(0)
+struct FrameCountingEmitter <: AbstractEmitter
+    x::Float64
+    y::Float64
+    photons::Float64
+    frame::Int
+    dataset::Int
+end
+function Base.getproperty(e::FrameCountingEmitter, name::Symbol)
+    name === :frame && (FRAME_READS[] += 1)
+    return getfield(e, name)
+end
+
+@testset "0.7.4: gen_images reads each record once, not once per frame" begin
+    camera = IdealCamera(8, 8, 0.1)
+    psf = GaussianPSF(0.13)
+    n = 400
+    movie = BasicSMLD([FrameCountingEmitter(0.4, 0.4, 1.0, k, 1) for k in 1:n], camera, n, 1)
+    # Through 0.7.3 every frame searched every record: n^2 = 160000 reads here.
+    FRAME_READS[] = 0
+    images, info = gen_images(movie, psf; support=0.3, threaded=false)
+    @test FRAME_READS[] <= 4n
+    @test info.n_photons_total == n && size(images, 3) == n
+    FRAME_READS[] = 0
+    gen_images(movie, psf; frames=[7], support=0.3, threaded=false)
+    @test FRAME_READS[] <= 4n
+end
+
+@testset "0.7.4: gen_images puts each record in its own frame" begin
+    camera = IdealCamera(8, 8, 0.1)
+    psf = GaussianPSF(0.13)
+    record(x, photons, frame) =
+        Emitter2DFit{Float64}(x, 0.4, photons, 0.0, 0.0, 0.0, 0.0, 0.0; frame=frame)
+    records = [record(0.1 + 0.07k, 10.0 * mod1(k, 3) + k, mod1(k, 3)) for k in 1:9]
+    push!(records, record(50.0, 7.0, 2))   # far beyond the grid: counted, not drawn
+    smld = BasicSMLD(shuffle(MersenneTwister(5), records), camera, 3, 1)
+    images, info = gen_images(smld, psf; support=0.5, threaded=false)
+    @test info.n_photons_total == sum(r.photons for r in records)
+    # Each frame against a render of only its own records, made as a one-frame movie
+    for frame in 1:3
+        own = [record(r.x, r.photons, 1) for r in smld.emitters if r.frame == frame]
+        alone, _ = gen_images(BasicSMLD(own, camera, 1, 1), psf; support=0.5,
+                              threaded=false)
+        @test images[:, :, frame] == alone[:, :, 1]
+    end
+    picked, picked_info = gen_images(smld, psf; frames=[3, 3, 7, 1], bg=1.0, support=0.5,
+                                     threaded=false)
+    @test picked[:, :, 1] == picked[:, :, 2] == images[:, :, 3] .+ 1
+    @test all(==(1.0), picked[:, :, 3])
+    @test picked[:, :, 4] == images[:, :, 1] .+ 1
+    in_frame(f) = sum(r.photons for r in records if r.frame == f)
+    @test picked_info.n_photons_total == 2 * in_frame(3) + in_frame(1)
+end
+
+# A number type whose floating point type is itself, not an AbstractFloat
+struct NotAFloat <: Real
+    value::Float64
+end
+Base.promote_rule(::Type{NotAFloat}, ::Type{Float64}) = NotAFloat
+Base.float(::Type{NotAFloat}) = NotAFloat
+
+@testset "0.7.4: CTMC takes rates and time of different number types" begin
+    q32 = Float32[-10 10; 0.1 -0.1]
+    Random.seed!(11)
+    reference = CTMC(Float64.(q32), 10.0, 1)
+    Random.seed!(11)
+    mixed = CTMC(q32, 10.0, 1)   # through 0.7.3 a MethodError
+    @test mixed isa CTMC{Float64,Int}
+    @test mixed.transition_times == reference.transition_times
+    @test mixed.states == reference.states
+    @test CTMC([-2 2; 1 -1], 5, 1) isa CTMC{Float64,Int}
+    @test @inferred(CTMC(Float32[-2 2; 1 -1], 5, 2)) isa CTMC{Float32,Int}
+    @test CTMC(AbstractFloat[-2.0 2.0; 1.0 -1.0], 1.0f0, 1) isa CTMC{Float64,Int}
+    @test_throws ArgumentError CTMC(Float32[-2 2; 1 -1], 5.0, 3)
+    @test_throws ArgumentError CTMC([-1.0 1.0; 1.0 -1.0], 1.0, typemax(UInt))
+    @test_throws ArgumentError CTMC(zeros(Float16, 1, 1), 70000, 1)   # 70000 is Inf16
+    @test_throws ArgumentError CTMC(fill(NotAFloat(0.0), 1, 1), 1.0, 1)
+    # The chain's lookups take a time of another number type too
+    chain = CTMC(Float32[-2 2; 1 -1], 5.0f0, 1)
+    @test get_state(chain, 1.0) == get_state(chain, 1.0f0)
+    @test get_next(chain, 1.0) == get_next(chain, 1.0f0)
+    # The case first reported: a Float32 fluorophore through intensity_trace.
+    @test length(intensity_trace(GenericFluor(1.0f4, q32), 5, 10.0)) == 5
+end
+
+@testset "0.7.4: an sCMOS camera's calibration may mix number types" begin
+    # SMLMData 0.7.2 is the first that promotes them (through 0.7.1 a MethodError), so it
+    # is SMLMSim's lowest supported SMLMData.
+    compat = TOML.parsefile(joinpath(pkgdir(SMLMSim), "Project.toml"))["compat"]["SMLMData"]
+    @test v"0.7.1" ∉ Pkg.Versions.semver_spec(compat)
+    camera = SCMOSCamera(8, 8, 0.1, fill(0.85f0, 8, 8); gain=0.24f0, offset=99f0)
+    @test camera isa SCMOSCamera{Float64}
+    z = 0.0f0
+    records = [Emitter2DFit{Float32}(0.4f0, 0.4f0, 1000.0f0, z, z, z, z, z; frame=1)]
+    images, _ = gen_images(BasicSMLD(records, camera, 1, 1), GaussianPSF(0.13);
+                           camera_noise=true, threaded=false)
+    @test eltype(images) == Float32 && size(images) == (8, 8, 1)
+    @test all(isfinite, images) && sum(images) > 64 * 99
 end
