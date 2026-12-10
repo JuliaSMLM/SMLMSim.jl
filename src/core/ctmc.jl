@@ -62,20 +62,22 @@ function Base.show(io::IO, ::MIME"text/plain", ctmc::CTMC)
 end
 
 """
-    CTMC(q::Array{T}, simulation_time::T, state1::Int) where {T<:AbstractFloat}
-    CTMC(q::AbstractArray{<:Real}, simulation_time::Real, state1::Integer)
+    CTMC(q::AbstractMatrix{<:Real}, simulation_time::Real, state1::Integer)
 
 Construct a Continuous Time Markov Chain simulation from a rate matrix.
 
-Rates and time of different number types (Float32 rates with a Float64 time, or integer
-rates) are converted to the floating point type they promote to, which is the `T` of the
-result.
+The rates and the time are converted to the floating point type they promote to, which is
+the `T` of the result: Float32 rates with a Float64 time give a `CTMC{Float64}`, Float32
+rates with a Float32 time a `CTMC{Float32}`. Through 0.7.3 rates and time had to be of one
+floating point type. An `ArgumentError` is thrown for a non-square matrix, a state outside
+`1:size(q, 1)`, number types with no common floating point type, or a finite value that
+does not fit in that type.
 
 # Arguments
-- `q::Array{T}`: Rate matrix where q[i,j] for i≠j is the transition rate from state i to j,
-  and q[i,i] is the negative exit rate from state i
-- `simulation_time::T`: Total time to simulate
-- `state1::Int`: Initial state
+- `q::AbstractMatrix{<:Real}`: Rate matrix where q[i,j] for i≠j is the transition rate from
+  state i to j, and q[i,i] is the negative exit rate from state i
+- `simulation_time::Real`: Total time to simulate
+- `state1::Integer`: Initial state
 
 # Returns
 - `CTMC{T,Int}`: Simulated CTMC with transition times and states
@@ -89,11 +91,17 @@ Simulates a CTMC using the Gillespie algorithm:
    - Sample next state j with probability q[i,j]/k_tot
 3. Repeat until exceeding simulation_time
 """
-function CTMC(q::Array{T}, simulation_time::T, state1::Int) where {T<:AbstractFloat}
-    # Validate inputs
-    if size(q, 1) != size(q, 2)
-        throw(ArgumentError("Rate matrix q must be square"))
-    end
+function CTMC(q::AbstractMatrix{<:Real}, simulation_time::Real, state1::Integer)
+    size(q, 1) == size(q, 2) || throw(ArgumentError("Rate matrix q must be square"))
+    1 <= state1 <= size(q, 1) ||
+        throw(ArgumentError("Initial state must be between 1 and size(q,1)"))
+    T = _rate_float_type(q, simulation_time)
+    return _ctmc(_rate_matrix(q, T), _in_float_type(T, simulation_time, "simulation_time"),
+                 Int(state1))
+end
+
+# The simulation, in one floating point type
+function _ctmc(q::Matrix{T}, simulation_time::T, state1::Int) where {T<:AbstractFloat}
 
     # Check diagonal elements - should be negative (exit rates) or zero (absorbing states)
     diag_vals = diag(q)
@@ -172,15 +180,6 @@ function CTMC(q::Array{T}, simulation_time::T, state1::Int) where {T<:AbstractFl
     return CTMC(simulation_time, transition_times, states)
 end
 
-# Rates and time of different number types (Float32 rates with a Float64 time, integer
-# rates): both are converted to the floating point type they promote to, as `intensity_trace`
-# does. Through 0.7.3 this was a MethodError.
-function CTMC(q::AbstractArray{<:Real}, simulation_time::Real, state1::Integer)
-    T = float(promote_type(mapreduce(typeof, promote_type, q; init=Union{}),
-                           typeof(simulation_time)))
-    return CTMC(Array{T}(q), T(simulation_time), Int(state1))
-end
-
 """
     sample_discrete_with_probs(indices, probs)
 
@@ -206,13 +205,13 @@ function sample_discrete_with_probs(indices, probs)
 end
 
 """
-    get_state(ctmc::CTMC, t::AbstractFloat)
+    get_state(ctmc::CTMC, t::Real)
 
 Get the state of the CTMC at a specific time point.
 
 # Arguments
 - `ctmc::CTMC`: The CTMC to query
-- `t::AbstractFloat`: Time point of interest
+- `t::Real`: Time point of interest, converted to the chain's number type
 
 # Returns
 - `Int`: State of the chain at time t
@@ -231,14 +230,18 @@ function get_state(ctmc::CTMC{T}, t::T) where T <: AbstractFloat
     return ctmc.states[max(1, idx)]
 end
 
+# A time of another number type is converted to the chain's; through 0.7.3 a MethodError
+get_state(ctmc::CTMC{T}, t::Real) where {T<:AbstractFloat} =
+    get_state(ctmc, _in_float_type(T, t, "the time"))
+
 """
-    get_next(ctmc::CTMC, t::AbstractFloat)
+    get_next(ctmc::CTMC, t::Real)
 
 Get the next state transition after a specific time point.
 
 # Arguments
 - `ctmc::CTMC`: The CTMC to query
-- `t::AbstractFloat`: Current time point
+- `t::Real`: Current time point, converted to the chain's number type
 
 # Returns
 - `Tuple{Int,AbstractFloat}`: (next_state, transition_time)
@@ -267,3 +270,7 @@ function get_next(ctmc::CTMC{T}, t::T) where T <: AbstractFloat
         return ctmc.states[idx], ctmc.transition_times[idx]
     end
 end
+
+# A time of another number type is converted to the chain's; through 0.7.3 a MethodError
+get_next(ctmc::CTMC{T}, t::Real) where {T<:AbstractFloat} =
+    get_next(ctmc, _in_float_type(T, t, "the time"))

@@ -178,9 +178,9 @@ Each parameter can be either:
 - A matrix (spatially varying, per-pixel calibration)
 
 The parameters may be of different number types, for example a Float64 pixel size with a
-Float32 read-noise map loaded from a calibration file: the camera holds them in the type they
-promote to. SMLMData 0.7.2 is the first release that does this, and the lowest that SMLMSim
-supports.
+Float32 read-noise map loaded from a calibration file: the camera holds them in the type
+they promote to. SMLMData 0.7.2 is the first release that does this, and the lowest that
+SMLMSim supports.
 
 #### IdealCamera vs SCMOSCamera
 
