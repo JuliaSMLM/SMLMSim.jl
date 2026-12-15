@@ -4,9 +4,9 @@
 This module provides simulation tools for diffusion and interaction between particles.
 
 # Overview
-Simulates diffusion and interaction dynamics between particles in 2D/3D space.
-Includes functionality for generating microscope images, analyzing dimers, and
-visualizing particle dynamics.
+Simulates diffusion and interaction dynamics between particles in 2D/3D space, and
+analyzes the dimers in the result. Camera images of a diffusion run come from
+`gen_images` in the CameraImages module.
 
 # Components
 - Abstract and concrete emitter types (AbstractDiffusingEmitter, DiffusingEmitter2D, DiffusingEmitter3D)
@@ -16,6 +16,7 @@ visualizing particle dynamics.
 
 # Examples
 ```julia
+using SMLMSim
 using MicroscopePSFs  # for GaussianPSF
 
 # Set up simulation parameters
@@ -52,8 +53,6 @@ using Distributions
 using MicroscopePSFs
 using Statistics
 
-using Printf
-
 # Import the main simulate function to add our method
 import ..simulate
 import ..Core: SMLMSimParams
@@ -75,7 +74,7 @@ export
     DiffusingEmitter3D,
 
     # Core simulation functions
-    simulate,              # Returns a BasicSMLD with diffusing emitters
+    simulate,              # Returns (smld, info): a BasicSMLD of diffusing emitters and a SimInfo
     
     # Analysis functions
     get_dimers,

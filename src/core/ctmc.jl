@@ -123,18 +123,14 @@ function _ctmc(q::Matrix{T}, simulation_time::T, state1::Int) where {T<:Abstract
     if !all(abs.(row_sums) .< 1e-10)
         @warn "Rate matrix rows should sum to zero; matrix may not represent a valid CTMC"
     end
-    
-    if state1 < 1 || state1 > size(q, 1)
-        throw(ArgumentError("Initial state must be between 1 and size(q,1)"))
-    end
-    
+
+    # state1 is in range: the public CTMC method checks it before converting
     lastchange = zero(T)
     currentstate = state1
 
     states = [state1]
     transition_times = [lastchange]
 
-    sidx = Vector((1:size(q, 1)))
 
     while lastchange < simulation_time
         # get time for state change (negative of diagonal element)

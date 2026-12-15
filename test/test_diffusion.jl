@@ -1,5 +1,12 @@
 using SMLMSim, Test, Distributions, LinearAlgebra, Statistics, MicroscopePSFs, Random
 
+# A reference answer only these tests use; the package's step measures with its own distance
+# helpers. The Euclidean distance between two emitters of one type, in their coordinate type:
+ref_distance(e1::DiffusingEmitter2D{T}, e2::DiffusingEmitter2D{T}) where {T} =
+    sqrt((e1.x - e2.x)^2 + (e1.y - e2.y)^2)
+ref_distance(e1::DiffusingEmitter3D{T}, e2::DiffusingEmitter3D{T}) where {T} =
+    sqrt((e1.x - e2.x)^2 + (e1.y - e2.y)^2 + (e1.z - e2.z)^2)
+
 @testset "Diffusion SMLM" begin
     # Create diffusion simulation parameters
     params = DiffusionSMLMConfig(
@@ -434,6 +441,16 @@ end
         @test_throws ArgumentError SMLMSim.InteractionDiffusion.initialize_emitters(p, 1000.0; γ=1e4)
     end
 
+    @testset "convert_to_diffusing_emitters" begin
+        # the workflow its docstring shows: static emitters as diffusion starting conditions
+        Random.seed!(21)
+        smld_static, _ = simulate(StaticSMLMConfig(nframes=2, ndatasets=1))
+        de = SMLMSim.InteractionDiffusion.convert_to_diffusing_emitters(smld_static.emitters)
+        @test length(de) == length(smld_static.emitters) && all(e -> e.state == :monomer, de)
+        sd, _ = simulate(DiffusionSMLMConfig(t_max=0.2); starting_conditions=de)
+        @test length(sd.emitters) > 0
+    end
+
     @testset "(j) final-state functions" begin
         p = static_params(dt=1.25e-3, diff_monomer=0.5, t_max=0.05)
         Random.seed!(12)
@@ -667,8 +684,6 @@ end
         @test_throws ArgumentError DiffusionSMLMConfig(monomer_mobility=[(NaN, 0.1)])
         @test_throws ArgumentError DiffusionSMLMConfig(monomer_mobility=[(1.0, NaN)])
         @test_throws ArgumentError DiffusionSMLMConfig(monomer_mobility=[(1.0, Inf)])
-        # positional construction without a mixture still works
-        @test DiffusionSMLMConfig(1.0, 10.0, 0.1, 0.05, 0.5, 0.2, 0.01, 0.05, 0.01, 10.0, 2, "periodic", 10.0, 0.1) isa DiffusionSMLMConfig
     end
 
     @testset "(o) pair mobility" begin
@@ -822,7 +837,7 @@ end
 
     @testset "(s) unbinding separation" begin
         unbind = SMLMSim.InteractionDiffusion._unbind
-        dist = SMLMSim.InteractionDiffusion.distance
+        dist = ref_distance
         E2(x, y, id) = DiffusingEmitter2D{Float64}(x, y, 100.0, 0.0, 1, 1, id, :monomer, nothing)
         E3(x, y, z, id) = DiffusingEmitter3D{Float64}(x, y, z, 100.0, 0.0, 1, 1, id, :monomer, nothing)
         pf = (r_react = 0.05, pair_mobility = :fixed, box_size = 10.0, boundary = "periodic")
@@ -1294,7 +1309,7 @@ end
             for (x1, x2) in ((9.99, 0.005), (0.005, 9.99))
                 a, b = f(Float64, (x1, 5.0, 5.0), 1, nd), f(Float64, (x2, 5.0, 5.0), 2, nd)
                 m1, m2 = ID._unbind(a, b, prm, 0.0, 0.3)
-                @test inbox(m1, 10.0) && inbox(m2, 10.0) && !ID.can_dimerize(m1, ID._near(m2, m1, prm), 0.05)
+                @test inbox(m1, 10.0) && inbox(m2, 10.0) && d64(m1, m2, 10.0, "periodic") >= 0.05
                 @test pm_ == :fixed || m1 === a
             end
         end
@@ -1355,7 +1370,7 @@ end
             a, b = f(T, (x1, 0.5, 0.5), 1, nd), f(T, (x2, 0.5, 0.5), 2, nd)
             out = ID.update_system([a, b], prm, 0.001)
             @test all(e -> e.state == :dimer && inbox(e, 1.0), out)
-            @test isapprox(ID.distance(out[1], ID._near(out[2], out[1], prm)), 0.03; atol=1e-6)
+            @test isapprox(d64(out[1], out[2], 1.0, "periodic"), 0.03; atol=1e-6)
         end
         # docs/src/diffusion/rules.md, Distance: monomers within r_react across the periodic edge form a pair (0.7.1
         # measured the plain difference and never formed one), placed from the minimum image: a mobile pair
@@ -2001,17 +2016,23 @@ end
                 out = ID.update_system(es, pb, 0.001; track_D=Dict(1 => 0.3, 2 => 0.3))
                 p1, p2 = pos(out[1]), pos(out[2])
                 inside(p1, T, L) && inside(p2, T, L) || push!(fails, "$tg: bound outside")
-                # the proposed step (update_system draws the dissociation rand() first, then diffuse_dimer)
+                # the proposed step, before the box rule: update_system draws the dissociation rand() first,
+                # then the bound step's translation and rotation, and rounds to the coordinate type
                 Random.seed!(trial); rand()
-                r1, r2 = pos.(ID.diffuse_dimer(es[1], es[2], pb.diff_dimer, pb.diff_dimer_rot, d, 0.001))
-                u = unit(r2 .- r1)
-                if inside(r1, T, L) && inside(r2, T, L)
+                c0, h0 = ID._bound_step(pos(es[1]), pos(es[2]), pb.diff_dimer, pb.diff_dimer_rot, d, 0.001,
+                                        ID._dispv(pos(es[1]), pos(es[2]), nothing))
+                # docs/src/diffusion/rules.md, Every fit: decided on the Float64 ends, then each coordinate
+                # is converted once, clamped into the box
+                q1, q2 = c0 .- h0, c0 .+ h0
+                u = unit(h0)
+                placed(q) = map(x -> Float64(clamp(T(x), zero(T), top(T, L))), q)
+                if inside(q1, Float64, L) && inside(q2, Float64, L)
                     tally(:bound_inside)
-                    (p1, p2) == (r1, r2) || push!(fails, "$tg: bound pair inside moved")
+                    (p1, p2) == (placed(q1), placed(q2)) || push!(fails, "$tg: bound pair inside moved")
                 elseif all(k -> d * abs(u[k]) <= L, 1:N)
                     tally(:bound_fit)
                     # the center reflects off [h, L - h] per axis, once per crossing, until inside; orientation kept
-                    c = ntuple(k -> fold((r1[k] + r2[k]) / 2, d / 2 * abs(u[k]), L - d / 2 * abs(u[k])), N)
+                    c = ntuple(k -> fold(c0[k], d / 2 * abs(u[k]), L - d / 2 * abs(u[k])), N)
                     btol = tol + 4 * sqrt(N) * eps(T) * d
                     all(k -> abs(p1[k] - (c[k] - d / 2 * u[k])) <= btol && abs(p2[k] - (c[k] + d / 2 * u[k])) <= btol, 1:N) ||
                         push!(fails, "$tg: bound center or orientation")

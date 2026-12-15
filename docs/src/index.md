@@ -97,9 +97,12 @@ SMLMSim is built upon [SMLMData.jl](https://github.com/JuliaSMLM/SMLMData.jl), r
 The main components of the package are:
 
 - **Patterns**: Spatial arrangements of molecules (Nmer2D, Line2D, Nanoruler2D, etc.)
+- **Labeling**: How many fluorophores attach to each binding site (FixedLabeling, PoissonLabeling, BinomialLabeling)
 - **Molecules**: Photophysical models (e.g., GenericFluor)
+- **Emission spectra**: Spectra on a fluorophore and photons per wavelength band (GaussianSpectrum, TabulatedSpectrum)
 - **Simulation**: Kinetic models and noise generation
 - **Diffusion**: Smoluchowski dynamics for molecular interactions
+- **Camera images**: Emitters rendered through a PSF into camera frames, with Poisson or sCMOS noise, and spectral image cubes
 
 
 

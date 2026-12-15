@@ -25,34 +25,6 @@ function _bin_psfs(@nospecialize(psf), centers::Vector{Float64})
     return psfs, index
 end
 
-# A speed workaround, to be deleted when MicroscopePSFs no longer needs it. Its
-# multi-emitter integrate_pixels allocates and adds a full-size image for every emitter,
-# also for one whose support region misses the pixel grid, which on a small grid in a large
-# field is most of the time and memory. Such emitters are skipped here, by the test
-# integrate_pixels itself applies (the square of half-width `support` around the emitter
-# against the grid, the same arithmetic), so the result is unchanged. Only a finite
-# `support` can be tested per emitter.
-_in_reach(e, support::Real, edges_x, edges_y) =
-    isinf(support) ||
-    (e.x + support > first(edges_x) && e.x - support < last(edges_x) &&
-     e.y + support > first(edges_y) && e.y - support < last(edges_y))
-_in_reach(e, support, edges_x, edges_y) = true
-
-# The records of one dataset by frame, for the frames wanted, without those out of reach of
-# the pixel grid; and the photons of all the records of those frames
-function _records_by_frame(emitters::AbstractVector{E}, dataset::Int, wanted::Set{Int},
-                           camera, support) where {E}
-    by_frame = Dict{Int,Vector{E}}()
-    photons = Dict{Int,Float64}()
-    for e in emitters
-        (e.dataset == dataset && e.frame in wanted) || continue
-        photons[e.frame] = get(photons, e.frame, 0.0) + Float64(e.photons)
-        _in_reach(e, support, camera.pixel_edges_x, camera.pixel_edges_y) || continue
-        push!(get!(() -> E[], by_frame, e.frame), e)
-    end
-    return by_frame, photons
-end
-
 # cube[:, :, k, i] += w * image
 function _add_scaled!(cube::Array{Float64,4}, image::AbstractMatrix, w::Float64, k::Int,
                       i::Int)
