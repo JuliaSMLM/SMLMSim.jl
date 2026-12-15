@@ -10,6 +10,7 @@ end
 
 # Path to the api_overview.md file
 const _API_PATH = joinpath(_package_root(), "api_overview.md")
+isfile(_API_PATH) && include_dependency(_API_PATH)
 
 # Load the content of the api_overview.md file if it exists
 const _API_CONTENT = if isfile(_API_PATH)

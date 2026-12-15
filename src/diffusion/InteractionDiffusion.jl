@@ -16,6 +16,7 @@ analyzes the dimers in the result. Camera images of a diffusion run come from
 
 # Examples
 ```julia
+using SMLMSim
 using MicroscopePSFs  # for GaussianPSF
 
 # Set up simulation parameters
@@ -52,8 +53,6 @@ using Distributions
 using MicroscopePSFs
 using Statistics
 
-using Printf
-
 # Import the main simulate function to add our method
 import ..simulate
 import ..Core: SMLMSimParams
@@ -75,7 +74,7 @@ export
     DiffusingEmitter3D,
 
     # Core simulation functions
-    simulate,              # Returns a BasicSMLD with diffusing emitters
+    simulate,              # Returns (smld, info): a BasicSMLD of diffusing emitters and a SimInfo
     
     # Analysis functions
     get_dimers,

@@ -265,6 +265,42 @@ function _pair_motion(params::DiffusionSMLMConfig, D1::Real, D2::Real)
     return D, params.diff_dimer > 0 ? params.diff_dimer_rot * (D / params.diff_dimer) : 0.0
 end
 
+"""
+    initialize_emitters(params::DiffusionSMLMConfig, photons::Union{Nothing,Real}=nothing;
+                        γ=nothing, override_count::Union{Nothing, Int}=nothing)
+
+Deprecated, removed in 0.8.0 (internal; `simulate` no longer calls it). Create initial emitter
+positions for the simulation.
+
+# Arguments
+- `params::DiffusionSMLMConfig`: Simulation parameters
+- `photons`: Deprecated (removed in 0.8.0). Photons per emitter record, as in 0.7.
+  Pass `γ` instead.
+
+# Keyword Arguments
+- `γ`: Emission rate, photons/s; each emitter carries `γ·dt` photons (the photons of one
+  sub-step), so a frame holds γ·camera_exposure photons. Passing both `photons` and `γ`
+  throws `ArgumentError`. With neither, each emitter carries 1000.0 photons.
+- `override_count::Union{Nothing, Int}=nothing`: Optional override for the number of molecules
+
+# Returns
+- `Vector{<:AbstractDiffusingEmitter}`: Vector of initialized emitters
+"""
+function initialize_emitters(params::DiffusionSMLMConfig, photons::Union{Nothing,Real}=nothing;
+                             γ::Union{Nothing,Real}=nothing, override_count::Union{Nothing, Int}=nothing)
+    photons !== nothing && γ !== nothing &&
+        throw(ArgumentError("pass γ or the deprecated positional photons, not both"))
+    if photons !== nothing
+        Base.depwarn("the positional photons argument is deprecated and will be removed in 0.8.0; pass the keyword γ (photons/s)", :initialize_emitters; force=true)
+        per_record = Float64(photons)
+    elseif γ !== nothing
+        per_record = Float64(γ) * params.dt
+    else
+        per_record = 1000.0
+    end
+    return build_emitters(params, per_record, override_count)
+end
+
 # Emitters at random positions, each carrying `photons` per record. Internal.
 function build_emitters(params::DiffusionSMLMConfig, photons::Float64, override_count::Union{Nothing, Int})
     # Calculate number of molecules
@@ -473,6 +509,38 @@ restamp(e::DiffusingEmitter3D{T}; photons=e.photons, timestamp=e.timestamp, fram
     DiffusingEmitter3D{T}(e.x, e.y, e.z, photons, timestamp, frame, e.dataset, e.track_id, state, partner_id)
 
 """
+    add_camera_frame_emitters!(camera_emitters, emitters, time, frame_num, params)
+
+Deprecated, removed in 0.8.0 (internal). Add emitters to camera frames when `time` falls
+within the exposure window of frame `frame_num`; `simulate` no longer calls it.
+
+# Arguments
+- `camera_emitters::Vector{<:AbstractDiffusingEmitter}`: Collection of emitters for camera frames
+- `emitters::Vector{<:AbstractDiffusingEmitter}`: Current emitters from simulation
+- `time::Float64`: Current simulation time
+- `frame_num::Int`: Current frame number
+- `params::DiffusionSMLMConfig`: Simulation parameters
+
+# Returns
+- `Nothing`
+"""
+function add_camera_frame_emitters!(camera_emitters, emitters, time, frame_num, params::DiffusionSMLMConfig)
+    Base.depwarn("add_camera_frame_emitters! is internal and deprecated; it will be removed in 0.8.0", :add_camera_frame_emitters!; force=true)
+    # Check if this timepoint falls within a camera exposure window
+    exposure_start = (frame_num - 1) / params.camera_framerate
+    exposure_end = exposure_start + params.camera_exposure
+
+    if time >= exposure_start && time <= exposure_end
+        # Add all current emitters to the camera frame
+        for e in emitters
+            push!(camera_emitters, restamp(e; timestamp=time, frame=frame_num))
+        end
+    end
+
+    return nothing
+end
+
+"""
     _record_frame!(camera_emitters, emitters, time, frame_num)
 
 Record the current emitters as one sub-step record of camera frame `frame_num`.
@@ -495,8 +563,8 @@ end
              override_count::Union{Nothing, Int}=nothing,
              kwargs...)
 
-Run a Smoluchowski diffusion simulation and return a BasicSMLD object
-with emitters that have both frame number and timestamp information.
+Run a Smoluchowski diffusion simulation and return `(smld, info)`: a BasicSMLD of emitters that
+have both frame number and timestamp information, and a SimInfo.
 
 # Arguments
 - `params::DiffusionSMLMConfig`: Simulation parameters
@@ -777,6 +845,69 @@ function simulate(params::DiffusionSMLMConfig;
     )
 
     return smld, info
+end
+
+"""
+    convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, photons::Float64=1000.0, state::Symbol=:monomer)
+
+Convert regular emitters to diffusing emitters for use as starting conditions.
+Kept through 0.7.x; whether it stays public is decided for 0.8.0.
+
+# Arguments
+- `emitters::Vector{<:AbstractEmitter}`: Vector of static emitters to convert
+- `photons::Float64=1000.0`: Number of photons to assign (kept as given by `simulate` unless `γ` is passed)
+- `state::Symbol=:monomer`: Initial state (:monomer or :dimer)
+
+# Returns
+- `Vector{<:AbstractDiffusingEmitter}`: Vector of diffusing emitters
+
+# Example
+```julia
+# Convert static emitters to diffusing emitters
+static_emitters = smld_static.emitters
+diffusing_emitters = SMLMSim.InteractionDiffusion.convert_to_diffusing_emitters(static_emitters)
+
+# Use as starting conditions for a diffusion simulation
+params = DiffusionSMLMConfig(t_max=10.0)
+smld, info = simulate(params; starting_conditions=diffusing_emitters)
+```
+"""
+function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, photons::Float64=1000.0, state::Symbol=:monomer)
+    diffusing_emitters = Vector{Union{DiffusingEmitter2D{Float64}, DiffusingEmitter3D{Float64}}}()
+    
+    for (i, e) in enumerate(emitters)
+        if isa(e, Emitter2D) || isa(e, Emitter2DFit)
+            # Create a new diffusing emitter from the static one
+            diffusing_e = DiffusingEmitter2D{Float64}(
+                e.x, e.y,           # Position
+                photons,            # Photons
+                0.0,                # Initial timestamp
+                1,                  # Initial frame
+                e.dataset,          # Dataset
+                e.track_id,         # ID
+                state,              # Initial state
+                nothing             # No partner initially
+            )
+            push!(diffusing_emitters, diffusing_e)
+        elseif isa(e, Emitter3D) || isa(e, Emitter3DFit)
+            # Create new 3D diffusing emitter
+            diffusing_e = DiffusingEmitter3D{Float64}(
+                e.x, e.y, e.z,      # Position
+                photons,            # Photons
+                0.0,                # Initial timestamp
+                1,                  # Initial frame
+                e.dataset,          # Dataset
+                e.track_id,         # ID
+                state,              # Initial state
+                nothing             # No partner initially
+            )
+            push!(diffusing_emitters, diffusing_e)
+        else
+            error("Unsupported emitter type: $(typeof(e))")
+        end
+    end
+    
+    return diffusing_emitters
 end
 
 """

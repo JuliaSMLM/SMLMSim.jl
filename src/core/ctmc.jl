@@ -131,7 +131,6 @@ function _ctmc(q::Matrix{T}, simulation_time::T, state1::Int) where {T<:Abstract
     states = [state1]
     transition_times = [lastchange]
 
-    sidx = Vector((1:size(q, 1)))
 
     while lastchange < simulation_time
         # get time for state change (negative of diagonal element)
