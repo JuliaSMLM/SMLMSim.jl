@@ -182,12 +182,19 @@ Where a diffusion run ended, returned as `info.end_state` of a diffusion `simula
 
 ```julia
 struct DiffusionState{E<:AbstractDiffusingEmitter}
-    emitters::Vector{E}           # one per molecule, at the start of the frame after the last
-    monomer_D::Dict{Int,Float64}  # each molecule's own monomer D (μm²/s); no entry: diff_monomer
+    emitters::Vector{E}           # one per molecule where the run ended (timestamp t_end, last frame)
+    monomer_D::Dict{Int,Float64}  # each molecule's own monomer D (μm²/s), drawn from a mixture
     monomer_class::Dict{Int,Int}  # the monomer_mobility population each D was drawn from
     dt::Float64                   # the step (s) at which each emitter's photons per record was set
 end
 ```
+
+A continuation numbers its frames from 1 and its times from 0: its frame f and time t are frame
+n + f and time t_end + t of one uninterrupted run, with n and t_end the frame and timestamp the
+state's emitters carry. A molecule without a saved D (a run without a mixture) gets what a new
+molecule gets. The constructor throws `ArgumentError` for a `dt` that is not finite and positive, a
+repeated track_id, a negative or non-finite D, or a class without a D; `simulate` also requires the
+config's `ndims` and box to hold the state. An empty state continues as a run with no molecules.
 
 #### ImageInfo
 

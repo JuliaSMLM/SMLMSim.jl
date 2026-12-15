@@ -111,18 +111,24 @@ The `γ` argument of `simulate` is the emission rate in photons/s; each of the
 `n_sub` records in a frame carries `γ·dt`, so a frame holds `γ·n_sub·dt` photons. That
 equals `γ·camera_exposure` when `camera_exposure` is an integer multiple of `dt` and not longer
 than the frame period `1/camera_framerate`; otherwise `n_sub = round(camera_exposure/dt)`
-(at least 1), capped at the number of steps in the frame period, with a warning. Without `γ`, each record carries 1000 photons (γ = 1000/dt,
+(at least 1), capped at the number of steps in the frame period, with a warning. Without `γ`, a new molecule's records carry 1000 photons each (γ = 1000/dt,
 0.7's default; 0.8.0 will change the default to a fixed rate). The `photons` keyword is
 deprecated (γ = photons/dt) and is removed in 0.8.0.
 
 To continue a run, pass the end state it returned: `simulate(params; starting_conditions=info.end_state)`.
-`info.end_state` is a `DiffusionState`: one emitter per molecule at the start of the frame after the last,
-each molecule's own diffusion coefficient and mobility class, and the step `dt` at which its photons per
-record were set. The continued run is the same process as one that never stopped: with the same random
-stream, 2n frames give the same records as n frames continued for n more. Each molecule keeps its D and
-class, and its emission rate (at a new `dt` its photons per record are scaled by the ratio of the steps);
-an explicit `γ` restamps every molecule to γ·dt. Editing, filtering or joining the output records does
-not change the state.
+`info.end_state` is a `DiffusionState`: one emitter per molecule where the run ended (at the start of
+the frame after the last), each molecule's own diffusion coefficient and mobility class, and the step `dt`
+at which its photons per record were set. The continued run is the same process as one that never
+stopped: with the same random stream, 2n frames give the same records as n frames continued for n more,
+except that each returned run numbers its frames from 1 and its times from 0. Frame f and time t of the
+continuation are frame n + f and time t_end + t of the uninterrupted run, where n and t_end are the frame
+number and timestamp the state's emitters carry. Each molecule keeps its emission rate (at a new `dt` its
+photons per record are scaled by the ratio of the steps; an explicit `γ` restamps every molecule to γ·dt)
+and the D and class drawn for it from a mixture. A run without a mixture saves no D, and a continuation
+gives its molecules what it gives a new molecule. If the continuing `monomer_mobility` no longer has a
+molecule's population at its D, the molecule keeps both and `simulate` warns; its class then refers to
+the mixture that drew it. The state must match the config's `ndims` and lie in its box. Editing,
+filtering or joining the output records does not change the state.
 
 Continuing from the output records, `starting_conditions=smld` or `extract_end_state(smld)`, is
 deprecated (one warning per session) and removed in 0.8.0. Until then it works as before: both resume

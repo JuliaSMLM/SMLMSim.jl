@@ -23,7 +23,8 @@ Metadata and intermediate results from simulation functions.
 - `n_localizations::Int`: Total localizations generated
 - `n_frames::Int`: Number of frames in simulation
 - `end_state`: Where a diffusion run ended, a `DiffusionState` to pass back as
-  `starting_conditions` to continue it exactly (diffusion simulation only; `nothing` otherwise)
+  `starting_conditions` to continue it exactly (diffusion simulation only; `nothing`
+  otherwise)
 
 # Example
 ```julia
@@ -77,6 +78,12 @@ function SimInfo(;
     SimInfo(elapsed_s, backend, device_id, seed, smld_true, smld_model,
             n_patterns, n_emitters, n_localizations, n_frames, end_state)
 end
+
+# The positional form of 0.7.3, before end_state, kept through 0.7.x
+SimInfo(elapsed_s, backend, device_id, seed, smld_true, smld_model, n_patterns, n_emitters,
+        n_localizations, n_frames) =
+    SimInfo(elapsed_s, backend, device_id, seed, smld_true, smld_model, n_patterns,
+            n_emitters, n_localizations, n_frames, nothing)
 
 """
     ImageInfo
