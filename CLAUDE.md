@@ -81,8 +81,9 @@ SMLMSimParams → StaticSMLMConfig, DiffusionSMLMConfig
 ### Dispatch Pattern
 
 The `simulate()` function dispatches on parameter type:
-- `simulate(params::StaticSMLMConfig; ...)` → static simulation (returns 3-tuple)
-- `simulate(params::DiffusionSMLMConfig; ...)` → diffusion simulation (returns BasicSMLD)
+- `simulate(params::StaticSMLMConfig; ...)` → static simulation, returns `(smld_noisy, info::SimInfo)`;
+  the true positions and the blinking emitters are `info.smld_true` and `info.smld_model`
+- `simulate(params::DiffusionSMLMConfig; ...)` → diffusion simulation, returns `(smld, info::SimInfo)`
 
 ## Code Style
 

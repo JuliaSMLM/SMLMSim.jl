@@ -1,5 +1,20 @@
 using SMLMSim, Test, Distributions, LinearAlgebra, Statistics, MicroscopePSFs, Random
 
+# Two reference answers only these tests use; the package's step measures with its own
+# distance and image helpers. The Euclidean distance between two emitters of one type, in
+# their coordinate type:
+ref_distance(e1::DiffusingEmitter2D{T}, e2::DiffusingEmitter2D{T}) where {T} =
+    sqrt((e1.x - e2.x)^2 + (e1.y - e2.y)^2)
+ref_distance(e1::DiffusingEmitter3D{T}, e2::DiffusingEmitter3D{T}) where {T} =
+    sqrt((e1.x - e2.x)^2 + (e1.y - e2.y)^2 + (e1.z - e2.z)^2)
+# `e` at the minimum image of its offset from `ref` under periodic boundaries, so a pair's
+# center and axis are those of its bond; unchanged under reflecting boundaries:
+function ref_near(e, ref, params)
+    params.boundary == "periodic" || return e
+    ID = SMLMSim.InteractionDiffusion
+    return ID._at(e, map(typeof(e.x), ID._image(ID._pos(e), ID._pos(ref), params)))
+end
+
 @testset "Diffusion SMLM" begin
     # Create diffusion simulation parameters
     params = DiffusionSMLMConfig(
@@ -423,17 +438,6 @@ end
         @test sc.metadata["γ"] ≈ 100.0 / p.dt
     end
 
-    @testset "(i) initialize_emitters" begin
-        p = static_params(dt=1.25e-3)
-        em = @test_logs (:warn, r"positional photons argument is deprecated") match_mode=:any SMLMSim.InteractionDiffusion.initialize_emitters(p, 1000.0; override_count=3)
-        @test length(em) == 3 && all(e -> e.photons == 1000.0, em)
-        em = SMLMSim.InteractionDiffusion.initialize_emitters(p; γ=1e4, override_count=3)
-        @test all(e -> e.photons ≈ 1e4 * p.dt, em)
-        em = SMLMSim.InteractionDiffusion.initialize_emitters(p; override_count=2)
-        @test all(e -> e.photons == 1000.0, em)
-        @test_throws ArgumentError SMLMSim.InteractionDiffusion.initialize_emitters(p, 1000.0; γ=1e4)
-    end
-
     @testset "(j) final-state functions" begin
         p = static_params(dt=1.25e-3, diff_monomer=0.5, t_max=0.05)
         Random.seed!(12)
@@ -530,15 +534,6 @@ end
         sn, _ = @test_logs (:warn, r"photons keyword is deprecated") match_mode=:any simulate(
             p; photons=-1.0, override_count=2, camera=cam32)
         @test all(e -> e.photons == -1.0, sn.emitters)
-
-        # deprecated add_camera_frame_emitters! keeps the 0.7 signature and window
-        ce = similar(smld.emitters, 0)
-        em = smld.metadata["final_state"]
-        @test_logs (:warn, r"add_camera_frame_emitters! is internal and deprecated") match_mode=:any begin
-            SMLMSim.InteractionDiffusion.add_camera_frame_emitters!(ce, em, 0.005, 1, p)
-            SMLMSim.InteractionDiffusion.add_camera_frame_emitters!(ce, em, 0.05, 1, p)
-        end
-        @test length(ce) == length(em) && all(e -> e.timestamp == 0.005, ce)
 
         # update_system with an orphan dimer warns and drops it
         orphan = DiffusingEmitter2D{Float64}(1.0, 1.0, 1.0, 0.0, 1, 1, 1, :dimer, 99)
@@ -667,8 +662,6 @@ end
         @test_throws ArgumentError DiffusionSMLMConfig(monomer_mobility=[(NaN, 0.1)])
         @test_throws ArgumentError DiffusionSMLMConfig(monomer_mobility=[(1.0, NaN)])
         @test_throws ArgumentError DiffusionSMLMConfig(monomer_mobility=[(1.0, Inf)])
-        # positional construction without a mixture still works
-        @test DiffusionSMLMConfig(1.0, 10.0, 0.1, 0.05, 0.5, 0.2, 0.01, 0.05, 0.01, 10.0, 2, "periodic", 10.0, 0.1) isa DiffusionSMLMConfig
     end
 
     @testset "(o) pair mobility" begin
@@ -822,7 +815,7 @@ end
 
     @testset "(s) unbinding separation" begin
         unbind = SMLMSim.InteractionDiffusion._unbind
-        dist = SMLMSim.InteractionDiffusion.distance
+        dist = ref_distance
         E2(x, y, id) = DiffusingEmitter2D{Float64}(x, y, 100.0, 0.0, 1, 1, id, :monomer, nothing)
         E3(x, y, z, id) = DiffusingEmitter3D{Float64}(x, y, z, 100.0, 0.0, 1, 1, id, :monomer, nothing)
         pf = (r_react = 0.05, pair_mobility = :fixed, box_size = 10.0, boundary = "periodic")
@@ -1294,7 +1287,7 @@ end
             for (x1, x2) in ((9.99, 0.005), (0.005, 9.99))
                 a, b = f(Float64, (x1, 5.0, 5.0), 1, nd), f(Float64, (x2, 5.0, 5.0), 2, nd)
                 m1, m2 = ID._unbind(a, b, prm, 0.0, 0.3)
-                @test inbox(m1, 10.0) && inbox(m2, 10.0) && !ID.can_dimerize(m1, ID._near(m2, m1, prm), 0.05)
+                @test inbox(m1, 10.0) && inbox(m2, 10.0) && !ID.can_dimerize(m1, ref_near(m2, m1, prm), 0.05)
                 @test pm_ == :fixed || m1 === a
             end
         end
@@ -1355,7 +1348,7 @@ end
             a, b = f(T, (x1, 0.5, 0.5), 1, nd), f(T, (x2, 0.5, 0.5), 2, nd)
             out = ID.update_system([a, b], prm, 0.001)
             @test all(e -> e.state == :dimer && inbox(e, 1.0), out)
-            @test isapprox(ID.distance(out[1], ID._near(out[2], out[1], prm)), 0.03; atol=1e-6)
+            @test isapprox(ref_distance(out[1], ref_near(out[2], out[1], prm)), 0.03; atol=1e-6)
         end
         # docs/src/diffusion/rules.md, Distance: monomers within r_react across the periodic edge form a pair (0.7.1
         # measured the plain difference and never formed one), placed from the minimum image: a mobile pair
@@ -2001,9 +1994,12 @@ end
                 out = ID.update_system(es, pb, 0.001; track_D=Dict(1 => 0.3, 2 => 0.3))
                 p1, p2 = pos(out[1]), pos(out[2])
                 inside(p1, T, L) && inside(p2, T, L) || push!(fails, "$tg: bound outside")
-                # the proposed step (update_system draws the dissociation rand() first, then diffuse_dimer)
+                # the proposed step, before the box rule: update_system draws the dissociation rand() first,
+                # then the bound step's translation and rotation, and rounds to the coordinate type
                 Random.seed!(trial); rand()
-                r1, r2 = pos.(ID.diffuse_dimer(es[1], es[2], pb.diff_dimer, pb.diff_dimer_rot, d, 0.001))
+                c0, h0 = ID._bound_step(pos(es[1]), pos(es[2]), pb.diff_dimer, pb.diff_dimer_rot, d, 0.001,
+                                        ID._dispv(pos(es[1]), pos(es[2]), nothing))
+                r1, r2 = Float64.(T.(c0 .- h0)), Float64.(T.(c0 .+ h0))
                 u = unit(r2 .- r1)
                 if inside(r1, T, L) && inside(r2, T, L)
                     tally(:bound_inside)

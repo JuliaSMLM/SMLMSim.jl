@@ -4,9 +4,9 @@
 This module provides simulation tools for diffusion and interaction between particles.
 
 # Overview
-Simulates diffusion and interaction dynamics between particles in 2D/3D space.
-Includes functionality for generating microscope images, analyzing dimers, and
-visualizing particle dynamics.
+Simulates diffusion and interaction dynamics between particles in 2D/3D space, and
+analyzes the dimers in the result. Camera images of a diffusion run come from
+`gen_images` in the CameraImages module.
 
 # Components
 - Abstract and concrete emitter types (AbstractDiffusingEmitter, DiffusingEmitter2D, DiffusingEmitter3D)

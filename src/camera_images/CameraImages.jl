@@ -4,8 +4,11 @@
 Module for generating simulated camera images from SMLM data.
 
 This module provides functions to:
-1. Generate ideal camera images by integrating emitter photons over a PSF.
-2. Add realistic camera noise (e.g., Poisson noise).
+1. Generate ideal camera images by integrating emitter photons over a PSF (`gen_images`, `gen_image`).
+2. Add camera noise: Poisson shot noise, and the sCMOS model of quantum efficiency, shot noise, gain,
+   offset and read noise per pixel (`poisson_noise`, `scmos_noise`).
+3. Generate spectral image cubes, one image per wavelength band per frame, from samples with emission
+   spectra (`gen_spectral_images`).
 
 # Usage
 ```julia
