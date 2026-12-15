@@ -152,3 +152,38 @@ end
 # Add deepcopy methods (for immutable structs, copy and deepcopy can be the same)
 Base.deepcopy(e::DiffusingEmitter2D) = copy(e)
 Base.deepcopy(e::DiffusingEmitter3D) = copy(e)
+
+"""
+    DiffusionState{E<:AbstractDiffusingEmitter}
+
+Where a diffusion run ended: what `simulate` needs to continue it exactly. A diffusion
+`simulate` returns it as `info.end_state`; pass it back as `starting_conditions`:
+
+```julia
+smld, info = simulate(params)
+smld2, info2 = simulate(params; starting_conditions=info.end_state)
+```
+
+The continued run is the same process as one run that never stopped: with the same random
+stream, a run of 2n frames gives the same records as n frames continued for n more. The output
+records `smld` can be filtered, edited or joined without changing the state.
+
+# Fields
+- `emitters::Vector{E}`: one emitter per molecule, at the start of the frame after the last;
+  bound partners point at each other
+- `monomer_D::Dict{Int,Float64}`: each molecule's own monomer diffusion coefficient (μm²/s),
+  drawn once from `monomer_mobility`; a molecule with no entry uses the `diff_monomer` of the
+  config that continues it
+- `monomer_class::Dict{Int,Int}`: the `monomer_mobility` population each of those was drawn from
+- `dt::Float64`: the step (s) at which each emitter's `photons` per record was set; a
+  continuation at another `dt` scales photons per record by the ratio of the steps, so each
+  molecule keeps its emission rate
+
+`simulate` builds it from fresh copies at the end of a run and shares them with nothing.
+"""
+struct DiffusionState{E<:AbstractDiffusingEmitter}
+    emitters::Vector{E}
+    monomer_D::Dict{Int,Float64}
+    monomer_class::Dict{Int,Int}
+    dt::Float64
+end

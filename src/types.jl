@@ -22,6 +22,8 @@ Metadata and intermediate results from simulation functions.
 - `n_emitters::Int`: Total emitters simulated
 - `n_localizations::Int`: Total localizations generated
 - `n_frames::Int`: Number of frames in simulation
+- `end_state`: Where a diffusion run ended, a `DiffusionState` to pass back as
+  `starting_conditions` to continue it exactly (diffusion simulation only; `nothing` otherwise)
 
 # Example
 ```julia
@@ -53,6 +55,9 @@ struct SimInfo <: AbstractSMLMInfo
     n_emitters::Int
     n_localizations::Int
     n_frames::Int
+
+    # Diffusion output: where the run ended (a DiffusionState), for continuation
+    end_state::Any
 end
 
 # Convenience constructor with defaults
@@ -66,10 +71,11 @@ function SimInfo(;
     n_patterns::Int=0,
     n_emitters::Int=0,
     n_localizations::Int=0,
-    n_frames::Int=0
+    n_frames::Int=0,
+    end_state=nothing
 )
     SimInfo(elapsed_s, backend, device_id, seed, smld_true, smld_model,
-            n_patterns, n_emitters, n_localizations, n_frames)
+            n_patterns, n_emitters, n_localizations, n_frames, end_state)
 end
 
 """

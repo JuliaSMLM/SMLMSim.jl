@@ -56,6 +56,7 @@ All simulations use consistent physical units:
 - `AbstractDiffusingEmitter`: Base type for diffusing emitters
   - `DiffusingEmitter2D`: 2D emitter with diffusion state
   - `DiffusingEmitter3D`: 3D emitter with diffusion state
+- `DiffusionState`: Where a diffusion run ended (`info.end_state`), to continue it exactly
 
 ## Essential Types
 
@@ -170,6 +171,21 @@ struct SimInfo <: AbstractSMLMInfo
     n_emitters::Int                 # Total emitters simulated
     n_localizations::Int            # Total localizations generated
     n_frames::Int                   # Number of frames
+    end_state::Any                  # Diffusion only: the DiffusionState to continue the run
+end
+```
+
+#### DiffusionState
+
+Where a diffusion run ended, returned as `info.end_state` of a diffusion `simulate`. Pass it back as
+`starting_conditions` to continue the run exactly; each molecule keeps its D, class and emission rate.
+
+```julia
+struct DiffusionState{E<:AbstractDiffusingEmitter}
+    emitters::Vector{E}           # one per molecule, at the start of the frame after the last
+    monomer_D::Dict{Int,Float64}  # each molecule's own monomer D (μm²/s); no entry: diff_monomer
+    monomer_class::Dict{Int,Int}  # the monomer_mobility population each D was drawn from
+    dt::Float64                   # the step (s) at which each emitter's photons per record was set
 end
 ```
 
@@ -736,8 +752,9 @@ lifetime = analyze_dimer_lifetime(smld)
 # Per-frame dimer ground truth: rows of (frame, track_id, partner_id, bound_fraction, t_form, t_break)
 truth = frame_dimer_truth(smld)
 
-# Continue a run from its exact end state (each track keeps its D)
-smld2, info2 = simulate(params; starting_conditions=smld)  # resumes at extract_end_state(smld)
+# Continue a run from its exact end state (each molecule keeps its D, class and rate)
+smld2, info2 = simulate(params; starting_conditions=info.end_state)
+# (starting_conditions=smld is deprecated, removed in 0.8.0)
 
 # Track state changes over time
 state_history = SMLMSim.InteractionDiffusion.track_state_changes(smld)

@@ -557,7 +557,8 @@ end
 
 """
     simulate(params::DiffusionSMLMConfig;
-             starting_conditions::Union{Nothing, SMLD, Vector{<:AbstractDiffusingEmitter}}=nothing,
+             starting_conditions::Union{Nothing, DiffusionState, SMLD,
+                                        Vector{<:AbstractDiffusingEmitter}}=nothing,
              γ::Union{Nothing, Real}=nothing,
              photons::Union{Nothing, Real}=nothing,
              override_count::Union{Nothing, Int}=nothing,
@@ -570,19 +571,27 @@ have both frame number and timestamp information, and a SimInfo.
 - `params::DiffusionSMLMConfig`: Simulation parameters
 
 # Keyword Arguments
-- `starting_conditions::Union{Nothing, SMLD, Vector{<:AbstractDiffusingEmitter}}=nothing`: Optional starting emitters.
-  An SMLD resumes at its exact end state (`extract_end_state`) and carries each track's D and γ
-  forward. A Vector keeps each emitter's own `photons`, gets fresh D draws, and is deduplicated
-  to the latest record per track_id (with a warning) if track_ids repeat.
+- `starting_conditions=nothing`: where to start instead of random positions.
+  - `info.end_state` of an earlier run (a [`DiffusionState`](@ref)) continues that run exactly:
+    each molecule keeps its position, state, partner, its own D and class, and its emission rate
+    (photons per record scaled by this `dt` over the state's `dt`, unless `γ` is given). A run of
+    2n frames and the same random stream run as n frames continued for n more give the same
+    records.
+  - A Vector of diffusing emitters keeps each emitter's own `photons`, gets fresh D draws, and is
+    deduplicated to the latest record per track_id (with a warning) if track_ids repeat.
+  - An SMLD from `simulate` is deprecated (one warning per session) and removed in 0.8.0; pass
+    `info.end_state` instead. It still resumes at the end state recovered from the records
+    (`extract_end_state`) and carries each track's D and γ forward.
 - `γ::Union{Nothing, Real}=nothing`: emission rate, photons/s (finite, ≥ 0); each of the
   n_sub records in a frame carries γ·dt, so a frame holds γ·n_sub·dt photons (γ·camera_exposure
   when the exposure is a whole number of steps and not capped at the frame period).
   An explicit γ restamps starting emitters to γ·dt. Default for new emitters: 1000 photons
   per record (γ = 1000/dt, 0.7's default; 0.8.0 will change the default to a fixed rate).
   `smld.metadata["rate_source"]` records how the rate was set: `"γ"`, `"photons"` or `"default"`.
-  Without γ, an SMLD `starting_conditions` whose rate was set with γ continues at that rate (every
-  molecule restamped to γ·dt at this `dt`); any other source (default, `photons`, a 0.7.1 SMLD, a
-  Vector) keeps each molecule's photons per record, as in 0.7.1.
+  Without γ, a `DiffusionState` start keeps each molecule's rate, and an SMLD start whose rate was
+  set with γ continues at that rate (every molecule restamped to γ·dt at this `dt`); any other
+  source (default, `photons`, a 0.7.1 SMLD, a Vector) keeps each molecule's photons per record, as
+  in 0.7.1.
 - `photons::Union{Nothing, Real}=nothing`: deprecated, removed in 0.8.0. Photons per record,
   as in 0.7; for new emitters `photons = p` is `γ = p/dt` with identical output. It is ignored with
   `starting_conditions`, as in 0.7, where `γ` restamps every molecule. Passing both `photons` and
@@ -613,7 +622,8 @@ outside the box (its pixels outside the box stay empty).
 # Returns
 - `Tuple{BasicSMLD, SimInfo}`: (smld, info)
     - smld: SMLD object containing all emitters across all frames
-    - info: SimInfo containing timing and simulation statistics
+    - info: SimInfo containing timing and simulation statistics, and `info.end_state`, the
+      `DiffusionState` at the end of the run
 
 # Example
 ```julia
@@ -631,12 +641,13 @@ smld, info = simulate(params)
 # Run simulation with exactly 2 particles
 smld, info = simulate(params; override_count=2)
 
-# Use previous simulation state as starting conditions for a new simulation
-smld_continued, info = simulate(params; starting_conditions=smld)
+# Continue the run where it ended
+smld_continued, info_continued = simulate(params; starting_conditions=info.end_state)
 ```
 """
 function simulate(params::DiffusionSMLMConfig;
-                 starting_conditions::Union{Nothing, SMLD, Vector{<:AbstractDiffusingEmitter}}=nothing,
+                 starting_conditions::Union{Nothing, DiffusionState, SMLD,
+                                            Vector{<:AbstractDiffusingEmitter}}=nothing,
                  γ::Union{Nothing, Real}=nothing,
                  photons::Union{Nothing, Real}=nothing,
                  override_count::Union{Nothing, Int}=nothing,
@@ -699,9 +710,19 @@ function simulate(params::DiffusionSMLMConfig;
     γ_val = γ_new
     if starting_conditions !== nothing
         # Extract emitters from starting_conditions
-        if starting_conditions isa SMLD
+        scale = 1.0   # photons per record of a DiffusionState start are scaled by the ratio of the steps
+        if starting_conditions isa DiffusionState
+            # The exact end state of a run: each molecule keeps its own D and class, and its emission
+            # rate unless γ is given
+            start_emitters = starting_conditions.emitters
+            prior_D = starting_conditions.monomer_D
+            prior_class = starting_conditions.monomer_class
+            scale = params.dt / starting_conditions.dt
+            γ === nothing && (rate_source = "photons")
+        elseif starting_conditions isa SMLD
+            @warn "simulate: continuing a diffusion run from its output records (an SMLD as starting_conditions) is deprecated and will be removed in 0.8.0; pass info.end_state of that run" maxlog=1
             # Exact end state of the previous run, one emitter per track
-            start_smld = extract_end_state(starting_conditions)
+            start_smld = _extract_end_state(starting_conditions)
             start_emitters = start_smld.emitters
             md = start_smld.metadata
             # A saved D belongs to the tracks extract_end_state kept it for; a run without a mixture saves none
@@ -730,11 +751,11 @@ function simulate(params::DiffusionSMLMConfig;
             start_emitters = starting_conditions
             ids = [e.track_id for e in start_emitters]
             if length(unique(ids)) != length(ids)
-                @warn "starting_conditions has repeated track_id values; deduplicated to the latest record per track; pass the SMLD or extract_end_state(smld)" maxlog=1
+                @warn "starting_conditions has repeated track_id values; deduplicated to the latest record per track; pass info.end_state of a run to continue it exactly" maxlog=1
                 start_emitters = _latest_per_track(start_emitters)
             end
             γ === nothing && (rate_source = "photons")
-            isempty(params.monomer_mobility) || @warn "Vector starting_conditions get fresh monomer_mobility draws; pass the SMLD from simulate (or extract_end_state(smld)) to keep each track's D" maxlog=1
+            isempty(params.monomer_mobility) || @warn "Vector starting_conditions get fresh monomer_mobility draws; pass info.end_state of a run to keep each molecule's D" maxlog=1
         end
 
         # Validate emitter types
@@ -759,8 +780,9 @@ function simulate(params::DiffusionSMLMConfig;
         end
 
         # Reset timestamps to start at 0.0 and frame to 1. A rate set with γ (here or by the source
-        # run) restamps every molecule to γ·dt; otherwise each keeps its photons per record, as in 0.7.1
-        emitters = [restamp(e; photons=(γ_restamp === nothing ? e.photons : γ_restamp * params.dt),
+        # run) restamps every molecule to γ·dt; a DiffusionState start keeps each molecule's rate; otherwise
+        # each keeps its photons per record, as in 0.7.1
+        emitters = [restamp(e; photons=(γ_restamp === nothing ? e.photons * scale : γ_restamp * params.dt),
                             timestamp=0.0, frame=1) for e in start_emitters]
         n_initial_emitters = length(emitters)
         p1 = emitters[1].photons
@@ -794,7 +816,7 @@ function simulate(params::DiffusionSMLMConfig;
     end
     if prior_D !== nothing && prior_mix !== nothing && params.monomer_mobility != prior_mix &&
        any(e -> haskey(prior_D, e.track_id), emitters)
-        @warn "starting_conditions: tracks keep their saved D (metadata \"monomer_D\") although this config's monomer_mobility differs from the source run's; the new mixture applies only to tracks without a saved D; pass extract_end_state(smld).emitters (and γ, to keep a γ rate) for fresh draws" maxlog=1
+        @warn "starting_conditions: tracks keep their saved D (metadata \"monomer_D\") although this config's monomer_mobility differs from the source run's; the new mixture applies only to tracks without a saved D; pass info.end_state of the source run to keep each molecule's D without this check, or info.end_state.emitters (and γ, to keep a γ rate) for fresh draws" maxlog=1
     end
 
     # Store camera-frame emitters
@@ -827,6 +849,8 @@ function simulate(params::DiffusionSMLMConfig;
     t_end = n_frames * steps_per_frame * params.dt
     smld.metadata["last_frame_latest"] = _last_frame_latest(smld.emitters)
     smld.metadata["final_state"] = [restamp(e; timestamp=t_end, frame=n_frames) for e in emitters]
+    end_state = DiffusionState([restamp(e; timestamp=t_end, frame=n_frames) for e in emitters],
+                               copy(track_D), copy(track_class), Float64(params.dt))
 
     elapsed_s = (time_ns() - start_time) / 1e9
 
@@ -841,7 +865,8 @@ function simulate(params::DiffusionSMLMConfig;
         n_patterns=0,
         n_emitters=n_initial_emitters,
         n_localizations=length(smld.emitters),
-        n_frames=n_frames
+        n_frames=n_frames,
+        end_state=end_state
     )
 
     return smld, info
@@ -913,6 +938,9 @@ end
 """
     extract_end_state(smld::BasicSMLD{T,E}) where {T, E<:AbstractDiffusingEmitter}
 
+Deprecated, removed in 0.8.0: continue a run from `info.end_state`, the [`DiffusionState`](@ref)
+`simulate` returns, which needs none of the checks below. Warns once per session.
+
 Reduce a diffusion simulation to its exact end state, for use as `starting_conditions`.
 Returns a `BasicSMLD` with one emitter per track and photons unchanged.
 
@@ -945,12 +973,20 @@ run that happens to carry γ·dt.
 params = DiffusionSMLMConfig(t_max=5.0)
 smld, info = simulate(params)
 
-# Continue with new parameters
+# Deprecated: continue from the records
 params_new = DiffusionSMLMConfig(t_max=10.0, diff_monomer=0.2)
-smld_continued, info = simulate(params_new; starting_conditions=extract_end_state(smld))
+smld_continued, info2 = simulate(params_new; starting_conditions=extract_end_state(smld))
+# Instead:
+smld_continued, info2 = simulate(params_new; starting_conditions=info.end_state)
 ```
 """
 function extract_end_state(smld::BasicSMLD{T,E}) where {T, E<:AbstractDiffusingEmitter}
+    @warn "extract_end_state is deprecated and will be removed in 0.8.0; continue a run from info.end_state, the DiffusionState simulate returns" maxlog=1
+    return _extract_end_state(smld)
+end
+
+# `extract_end_state` without its deprecation warning, for the deprecated SMLD start of `simulate`. Internal.
+function _extract_end_state(smld::BasicSMLD{T,E}) where {T, E<:AbstractDiffusingEmitter}
     # SMLMData's cat_smld / merge_smld keys, or (a backstop for a hand-built concatenation) two last-frame records of
     # one track at one timestamp, which no single run produces: unknown provenance
     tie = haskey(smld.metadata, "concatenated_from") || haskey(smld.metadata, "merged_from") || _has_tie(smld.emitters)
@@ -1025,8 +1061,8 @@ end
 """
     extract_final_state(smld::SMLD)
 
-Deprecated, removed in 0.8.0: use [`extract_end_state`](@ref), which returns the exact end
-state as an SMLD and carries each track's D.
+Deprecated, removed in 0.8.0: continue a run from `info.end_state`, the
+[`DiffusionState`](@ref) `simulate` returns.
 
 Returns a `Vector`. For an SMLD of diffusing emitters, one emitter per track: the record with
 the largest timestamp in the last frame, photons unchanged, sorted by track_id. For any other
@@ -1034,13 +1070,13 @@ SMLD (for example fitted emitters, which have no timestamp), every record in the
 as in 0.7.1.
 """
 function extract_final_state(smld::SMLD)
-    Base.depwarn("extract_final_state is deprecated and will be removed in 0.8.0; use extract_end_state(smld), which returns the exact end state as an SMLD and carries each track's D", :extract_final_state; force=true)
+    Base.depwarn("extract_final_state is deprecated and will be removed in 0.8.0; continue a run from info.end_state, the DiffusionState simulate returns", :extract_final_state; force=true)
     max_frame = maximum(e -> e.frame, smld.emitters)
     return filter(e -> e.frame == max_frame, smld.emitters)
 end
 
 function extract_final_state(smld::BasicSMLD{T,E}) where {T, E<:AbstractDiffusingEmitter}
-    Base.depwarn("extract_final_state is deprecated and will be removed in 0.8.0; use extract_end_state(smld), which returns the exact end state as an SMLD and carries each track's D", :extract_final_state; force=true)
+    Base.depwarn("extract_final_state is deprecated and will be removed in 0.8.0; continue a run from info.end_state, the DiffusionState simulate returns", :extract_final_state; force=true)
     return _last_frame_latest(smld.emitters)
 end
 

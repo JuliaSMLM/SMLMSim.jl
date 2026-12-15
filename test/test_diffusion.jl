@@ -1729,7 +1729,7 @@ end
         pmix(mix; D=0.5) = static_params(dt=1.25e-3, t_max=0.02, diff_monomer=D, monomer_mobility=mix)
         Random.seed!(44)
         sm, _ = simulate(pmix([(0.5, 0.0), (0.5, 0.1)]); override_count=6, camera=cam32)
-        @test_logs simulate(pmix([(0.5, 0.0), (0.5, 0.1)]); starting_conditions=sm, camera=cam32)
+        @test_logs (:warn, r"output records .* deprecated") simulate(pmix([(0.5, 0.0), (0.5, 0.1)]); starting_conditions=sm, camera=cam32)
         @test_logs (:warn, r"saved D") match_mode=:any simulate(
             pmix(Tuple{Float64,Float64}[]); starting_conditions=sm, camera=cam32)
         @test_logs (:warn, r"saved D") match_mode=:any simulate(
@@ -1845,7 +1845,7 @@ end
                                            e.partner_id) for e in s.emitters]
         X = wrap(f32, s)
         @test all(e -> e.photons != 1234.567 * 0.005, X.emitters)
-        sx = @test_logs simulate(cfg(dt=0.0025, mix=mixA); starting_conditions=X, camera=cam32)[1]
+        sx = @test_logs (:warn, r"output records .* deprecated") simulate(cfg(dt=0.0025, mix=mixA); starting_conditions=X, camera=cam32)[1]
         @test all(e -> e.photons == Float32(1234.567 * 0.0025), sx.emitters)
         @test sx.metadata["monomer_D"] == s.metadata["monomer_D"] && sx.metadata["rate_source"] == "γ"
     end
@@ -1860,14 +1860,14 @@ end
         # SHOULD-1: a run concatenated with itself (two last-frame records of a track at one timestamp) has unknown
         # provenance: no γ, rate source, saved D or class, one warning; each molecule keeps its photons per record
         X = wrap(vcat(s.emitters, s.emitters), s)
-        x = @test_logs (:warn, r"same timestamp") extract_end_state(X)
+        x = @test_logs (:warn, r"extract_end_state is deprecated") (:warn, r"same timestamp") extract_end_state(X)
         @test !any(k -> haskey(x.metadata, k), ("γ", "rate_source", "monomer_D", "monomer_class"))
         @test length(x.emitters) == 4
         sx = @test_logs (:warn, r"same timestamp") match_mode=:any simulate(cfg(dt=0.0025); starting_conditions=X, camera=cam32)[1]
         @test sx.metadata["rate_source"] == "photons" && all(e -> e.photons == 1e4 * 0.005, sx.emitters)
         # NOTE: a time-cut subset of one run keeps each track's saved D, without a warning
         cut = wrap(filter(e -> e.frame < s.n_frames, s.emitters), s)
-        sc = @test_logs simulate(cfg(); starting_conditions=cut, camera=cam32)[1]
+        sc = @test_logs (:warn, r"output records .* deprecated") simulate(cfg(); starting_conditions=cut, camera=cam32)[1]
         @test sc.metadata["monomer_D"] == s.metadata["monomer_D"]
         # NOTE: the mixture warning's advice names γ, which the Vector path needs to keep a γ rate
         @test_logs (:warn, r"and γ, to keep a γ rate") match_mode=:any simulate(cfg(mix=[(1.0, 0.1)]); starting_conditions=s, camera=cam32)
@@ -1891,7 +1891,7 @@ end
         sl, _ = simulate(static_params(dt=0.005, t_max=0.03, box_size=5.0, diff_monomer=0.3, monomer_mobility=[(0.5, 0.0), (0.5, 0.2)],
                                        r_react=1e-6); γ=1e4, override_count=4, camera=cam32)
         for C in (SMLMSim.SMLMData.cat_smld([sb, sl]), SMLMSim.SMLMData.merge_smld([sb, sl]))
-            x = @test_logs (:warn, r"provenance unknown") extract_end_state(C)
+            x = @test_logs (:warn, r"extract_end_state is deprecated") (:warn, r"provenance unknown") extract_end_state(C)
             @test !any(k -> haskey(x.metadata, k), ("γ", "rate_source", "monomer_D", "monomer_class"))
             sx = @test_logs (:warn, r"provenance unknown") match_mode=:any simulate(cfg(dt=0.0025); starting_conditions=C, camera=cam32)[1]
             @test sx.metadata["rate_source"] == "photons" && all(e -> e.photons == 1e4 * 0.005, sx.emitters)
@@ -2149,5 +2149,86 @@ end
         @test s.metadata["monomer_D"] == Dict(1 => 0.0) && all(e -> e.state == :dimer, s.emitters)
         # update_system keeps its docstring (with moved_immobile) on the API page
         @test occursin("moved_immobile::", string(@doc ID.update_system))
+    end
+end
+
+@testset "Diffusion continuation from the end state" begin
+    cfg(n_frames; kw...) = DiffusionSMLMConfig(; density=2.0, box_size=3.0, diff_monomer=0.2,
+        diff_dimer=0.1, k_off=2.0, r_react=0.03, d_dimer=0.05, dt=0.002, camera_framerate=50.0,
+        camera_exposure=0.01, t_max=n_frames / 50.0, kw...)
+    rec(e) = (e.x, e.y, (e isa DiffusingEmitter3D ? e.z : 0.0), e.photons, e.track_id, e.state,
+              something(e.partner_id, 0))
+
+    # A run of 2n frames equals, record for record, n frames continued for n more from
+    # info.end_state with the same random stream
+    @testset "split run: $name" for (name, kw) in (
+        ("periodic 2D, γ", (; γ=5e4)),
+        ("periodic 2D, default photons", (;)),
+        ("reflecting 2D, γ", (; γ=5e4, boundary="reflecting")),
+        ("periodic 3D, γ", (; γ=5e4, ndims=3, density=5.0)),
+        ("reflecting 3D, γ", (; γ=5e4, ndims=3, density=5.0, boundary="reflecting")),
+        ("mixture, :fixed, γ", (; γ=5e4, monomer_mobility=[(0.6, 0.0), (0.4, 0.3)])),
+        ("mixture, :min, γ", (; γ=5e4, monomer_mobility=[(0.6, 0.0), (0.4, 0.3)],
+                              pair_mobility=:min)),
+    )
+        γkw = haskey(kw, :γ) ? (; γ=kw.γ) : (;)
+        ckw = Base.structdiff(kw, NamedTuple{(:γ,)})
+        n = 10
+        Random.seed!(1234)
+        whole, _ = simulate(cfg(2n; ckw...); γkw...)
+        Random.seed!(1234)
+        first_half, info1 = simulate(cfg(n; ckw...); γkw...)
+        second, info2 = simulate(cfg(n; ckw...); starting_conditions=info1.end_state, γkw...)
+        @test [rec(e) for e in whole.emitters if e.frame <= n] == [rec(e) for e in first_half.emitters]
+        @test [rec(e) for e in whole.emitters if e.frame > n] == [rec(e) for e in second.emitters]
+        # the case forms pairs, so partners and bound motion are carried across the split
+        @test count(e -> e.state == :dimer, whole.emitters) > 0
+        # each molecule keeps its own diffusion coefficient and class across the split
+        @test info2.end_state.monomer_D == info1.end_state.monomer_D
+        @test info2.end_state.monomer_class == info1.end_state.monomer_class
+    end
+
+    @testset "the state" begin
+        Random.seed!(3)
+        smld, info = simulate(cfg(5; monomer_mobility=[(0.5, 0.0), (0.5, 0.3)]); γ=5e4)
+        st = info.end_state
+        @test st isa DiffusionState{DiffusingEmitter2D{Float64}}
+        @test length(st.emitters) == length(unique(e.track_id for e in st.emitters))
+        @test st.dt == 0.002 && st.monomer_D == smld.metadata["monomer_D"]
+        # fresh copies: editing the state's dictionaries leaves the records' metadata unchanged
+        st.monomer_D[first(keys(st.monomer_D))] = -1.0
+        @test all(>=(0), values(smld.metadata["monomer_D"]))
+        # partners point at each other
+        by_id = Dict(e.track_id => e for e in st.emitters)
+        @test all(e -> e.state != :dimer || by_id[e.partner_id].partner_id == e.track_id, st.emitters)
+        # a static run has no end state
+        _, sinfo = simulate(StaticSMLMConfig(nframes=5))
+        @test sinfo.end_state === nothing
+    end
+
+    @testset "a continuation at another dt keeps each molecule's rate" begin
+        Random.seed!(4)
+        _, info = simulate(cfg(5); γ=5e4)
+        p_src = Dict(e.track_id => e.photons for e in info.end_state.emitters)
+        half, _ = simulate(cfg(5; dt=0.001); starting_conditions=info.end_state)
+        @test all(e -> e.photons == p_src[e.track_id] / 2, half.emitters)
+        @test all(e -> e.photons == 5e4 * 0.001, half.emitters)
+        # an explicit γ restamps every molecule to γ·dt
+        given, _ = simulate(cfg(5; dt=0.001); starting_conditions=info.end_state, γ=1e4)
+        @test all(e -> e.photons == 1e4 * 0.001, given.emitters)
+    end
+
+    @testset "continuing from the records is deprecated" begin
+        Random.seed!(5)
+        smld, info = simulate(cfg(5); γ=5e4)
+        Random.seed!(6)
+        old, _ = @test_logs (:warn, r"output records .* is deprecated") match_mode=:any simulate(
+            cfg(5); starting_conditions=smld, γ=5e4)
+        Random.seed!(6)
+        new, _ = simulate(cfg(5); starting_conditions=info.end_state, γ=5e4)
+        # an unedited SMLD still continues exactly as the state does
+        @test [rec(e) for e in old.emitters] == [rec(e) for e in new.emitters]
+        @test_logs (:warn, r"extract_end_state is deprecated") match_mode=:any extract_end_state(smld)
+        @test_logs (:warn, r"info.end_state") match_mode=:any extract_final_state(smld)
     end
 end

@@ -115,7 +115,17 @@ than the frame period `1/camera_framerate`; otherwise `n_sub = round(camera_expo
 0.7's default; 0.8.0 will change the default to a fixed rate). The `photons` keyword is
 deprecated (γ = photons/dt) and is removed in 0.8.0.
 
-To continue a run, pass `starting_conditions=smld` or `extract_end_state(smld)`; both resume
+To continue a run, pass the end state it returned: `simulate(params; starting_conditions=info.end_state)`.
+`info.end_state` is a `DiffusionState`: one emitter per molecule at the start of the frame after the last,
+each molecule's own diffusion coefficient and mobility class, and the step `dt` at which its photons per
+record were set. The continued run is the same process as one that never stopped: with the same random
+stream, 2n frames give the same records as n frames continued for n more. Each molecule keeps its D and
+class, and its emission rate (at a new `dt` its photons per record are scaled by the ratio of the steps);
+an explicit `γ` restamps every molecule to γ·dt. Editing, filtering or joining the output records does
+not change the state.
+
+Continuing from the output records, `starting_conditions=smld` or `extract_end_state(smld)`, is
+deprecated (one warning per session) and removed in 0.8.0. Until then it works as before: both resume
 at the exact end state of an unchanged run. Brightness: a run whose rate was set with `γ` continues at
 that rate (each record carries γ·dt at the new `dt`) when every resumed molecule still carries γ·dt at
 the saved `dt`, to a relative 1e-6, so a frame's brightness is unchanged as long as the effective
