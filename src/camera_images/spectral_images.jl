@@ -40,8 +40,8 @@ _in_reach(e, support, edges_x, edges_y) = true
 
 # The records of one dataset by frame, for the frames wanted, without those out of reach of
 # the pixel grid; and the photons of all the records of those frames
-function _records_by_frame(emitters::Vector{E}, dataset::Int, wanted::Set{Int}, camera,
-                           support) where {E}
+function _records_by_frame(emitters::AbstractVector{E}, dataset::Int, wanted::Set{Int},
+                           camera, support) where {E}
     by_frame = Dict{Int,Vector{E}}()
     photons = Dict{Int,Float64}()
     for e in emitters

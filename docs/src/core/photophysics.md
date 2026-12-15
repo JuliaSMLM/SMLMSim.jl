@@ -66,6 +66,10 @@ initial_state = 2  # Start in dark state
 ctmc = CTMC(q, simulation_time, initial_state)
 ```
 
+The rates and the time may be of different number types (Float32 rates with a Float64 time,
+or integer rates): both are converted to the floating point type they promote to. Through
+0.7.3 this was a `MethodError`.
+
 #### Understanding the Rate Matrix
 
 The transition rate matrix `q` represents the rates at which the system transitions between states:

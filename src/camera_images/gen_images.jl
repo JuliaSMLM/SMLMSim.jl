@@ -33,6 +33,10 @@ Generate camera images from SMLD data using the specified PSF model.
     - info: ImageInfo containing timing and image statistics
 
 # Performance Note
+The records of the requested frames are sorted into those frames in one pass, so a long
+movie costs in proportion to its records plus the frames rendered; through 0.7.3 each frame
+searched every record, so the cost grew with the square of the movie length.
+
 For the `support` parameter, using a finite radius (typically 3-5× the PSF width)
 provides a good balance between accuracy and performance. For example, with a PSF
 width of 0.15μm, a support radius of 0.5-1.0μm is usually sufficient.
@@ -49,9 +53,6 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
 
     start_time = time_ns()
 
-    # Filter for the specified dataset
-    dataset_emitters = filter(e -> e.dataset == dataset, smld.emitters)
-
     # Determine frames to process
     if frames === nothing
         # Use all frames from 1 to n_frames
@@ -63,12 +64,10 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
     width = length(camera.pixel_edges_x) - 1
     height = length(camera.pixel_edges_y) - 1
 
-    # Determine the element type from emitters (if any)
-    if isempty(dataset_emitters)
-        T = Float64 # default if no emitters
-    else
-        T = typeof(dataset_emitters[1].photons)
-    end
+    # Determine the element type from the dataset's emitters (if any)
+    first_in_dataset = findfirst(e -> e.dataset == dataset, smld.emitters)
+    T = first_in_dataset === nothing ? Float64 :
+        typeof(smld.emitters[first_in_dataset].photons)
 
     # Pre-allocate output array
     images = zeros(T, height, width, length(frames))
@@ -76,21 +75,28 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
     # Track total photons
     n_photons_total = 0.0
 
+    # The dataset's emitters in each requested frame, sorted in one pass over the records
+    # and in their order there, without those beyond the support's reach of the pixel grid
+    # (they add nothing); and the photons of all of them. Through 0.7.3 every frame searched
+    # every record, so the cost grew with records times frames.
+    by_frame, frame_photons = _records_by_frame(smld.emitters, dataset, Set{Int}(frames),
+                                                camera, support)
+    no_emitters = similar(smld.emitters, 0)
+
     # Process each frame individually
     for (i, frame_num) in enumerate(frames)
-        # Filter emitters for this frame
-        frame_emitters = filter(e -> e.frame == frame_num, dataset_emitters)
+        frame_emitters = get(by_frame, frame_num, no_emitters)
 
         # Add background to all images
         images[:,:,i] .+= bg
+
+        # Accumulate photon count
+        n_photons_total += get(frame_photons, frame_num, 0.0)
 
         # Skip image generation if no emitters in this frame
         if isempty(frame_emitters)
             continue
         end
-
-        # Accumulate photon count
-        n_photons_total += sum(e.photons for e in frame_emitters)
 
         # Generate image with all emitters at once
         img = integrate_pixels(

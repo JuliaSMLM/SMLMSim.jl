@@ -62,16 +62,35 @@ emission_spectrum(fluor::GenericFluor) = fluor.spectrum
 # was given from one that was not
 struct _RateNotGiven end
 
+# The floating point type that rates, and any other numbers given (a time), promote to: the
+# one rule for the fluorophore and the blinking chain. An ArgumentError when it is not a
+# concrete floating point type (a number type whose `float` is itself, say).
+function _rate_float_type(q::AbstractArray{<:Real}, others::Real...)
+    S = isconcretetype(eltype(q)) ? eltype(q) :
+        mapreduce(typeof, promote_type, q; init=Union{})
+    T = float(promote_type(S, map(typeof, others)...))
+    T <: AbstractFloat && isconcretetype(T) ||
+        throw(ArgumentError("rates of type $S with $(join(map(typeof, others), ", ")) " *
+                            "have no common floating point type to simulate in (got $T)"))
+    return T
+end
+
+# `x` in the floating point type `T`; an ArgumentError when a finite `x` does not fit
+function _in_float_type(::Type{T}, x::Real, what::AbstractString) where {T<:AbstractFloat}
+    y = T(x)
+    isfinite(x) && !isfinite(y) && throw(ArgumentError("$what $x does not fit in $T"))
+    return y
+end
+
 # A rate matrix as the dense matrix of one floating point type that the kinetic model needs,
 # from any square matrix of reals (mixed number types, any indexing)
-function _rate_matrix(q::AbstractMatrix{<:Real})
+function _rate_matrix(q::AbstractMatrix{<:Real}, ::Type{T}=_rate_float_type(q)) where {T}
     n = size(q, 1)
     n == size(q, 2) && n >= 1 ||
         throw(ArgumentError("the rate matrix q must be square, got size $(size(q))"))
-    T = float(mapreduce(typeof, promote_type, q))
     out = Matrix{T}(undef, n, n)
-    for (k, rate) in enumerate(q)
-        out[k] = rate
+    for (k, rate) in enumerate(q)   # in iteration order, so any indexing works
+        out[k] = _in_float_type(T, rate, "the rate")
     end
     return out
 end
