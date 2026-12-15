@@ -349,3 +349,28 @@ end
         @test all(zi -> -1.5 <= zi <= 1.5, z)  # Allow modest extension beyond z range
     end
 end
+
+@testset "Core - Exports" begin
+    # From Julia 1.11 on, `names(m)` also lists names that are public and not exported
+    exported(m) = filter(n -> Base.isexported(m, n), names(m))
+    # The whole export list of the Core module; a name added to it on purpose is added here
+    @test sort(exported(SMLMSim.Core)) == sort([
+        :AbstractEmissionSpectrum, :AbstractLabeling, :BinomialLabeling, :CTMC, :Core,
+        :FixedLabeling, :GaussianSpectrum, :GenericFluor, :Line2D, :Line3D, :Molecule,
+        :Nanoruler2D, :Nanoruler3D, :Nmer2D, :Nmer3D, :Pattern, :Pattern2D, :Pattern3D,
+        :PoissonLabeling, :SMLMSimParams, :SpectralSample, :TabulatedSpectrum,
+        :apply_labeling, :bin_fractions, :compute_equilibrium_distribution,
+        :emission_fraction, :emission_spectrum, :get_next, :get_num_tracks, :get_state,
+        :get_track, :get_tracks, :intensity_trace, :kinetic_model, :n_fluorophores,
+        :rotate!, :sample_discrete, :spectral_photons, :uniform2D, :uniform3D,
+    ])
+    # Every exported or public name of every module is defined. A comma left after the last
+    # name of an export list joins it to the next `export` line: the word `export` is then
+    # exported, naming nothing, and the names after it are not exported.
+    @testset "exported names of $m are defined" for m in (
+        SMLMSim, SMLMSim.Core, SMLMSim.StaticSMLM, SMLMSim.InteractionDiffusion,
+        SMLMSim.CameraImages,
+    )
+        @test filter(n -> !isdefined(m, n), names(m)) == Symbol[]
+    end
+end

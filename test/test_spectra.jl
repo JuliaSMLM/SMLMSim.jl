@@ -373,22 +373,15 @@ println("threaded render checked on ", Threads.nthreads(), " threads")
         new_names = [:AbstractEmissionSpectrum, :GaussianSpectrum, :TabulatedSpectrum,
             :emission_fraction, :bin_fractions, :emission_spectrum, :SpectralSample,
             :spectral_photons]
+        # From Julia 1.11 on, `names(m)` also lists names that are public and not exported
+        exported(m) = filter(n -> Base.isexported(m, n), names(m))
         @test all(
-            in(names(SMLMSim)),
+            in(exported(SMLMSim)),
             vcat(new_names, [:gen_spectral_images, :SpectralImageInfo]),
         )
-        # The Core module exports them as well, and nothing else new. This is the list of
-        # its exports before the spectra; a name added to Core on purpose is added here too.
-        core_before = [
-            :CTMC, :Core, :GenericFluor, :Line2D, :Line3D, :Molecule, :Nanoruler2D,
-            :Nanoruler3D, :Nmer2D, :Nmer3D, :Pattern, :Pattern2D, :Pattern3D,
-            :SMLMSimParams,
-            :compute_equilibrium_distribution, :export, :get_next, :get_num_tracks,
-            :get_state,
-            :get_track, :get_tracks, :intensity_trace, :kinetic_model, :rotate!,
-            :sample_discrete, :uniform2D, :uniform3D,
-        ]
-        @test sort(names(SMLMSim.Core)) == sort(vcat(core_before, new_names))
+        # The Core module exports them as well; its whole export list is checked in
+        # test_core.jl
+        @test all(in(exported(SMLMSim.Core)), new_names)
     end
 
     @testset "the spectrum on a fluorophore" begin
