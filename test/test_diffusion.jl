@@ -1729,7 +1729,8 @@ end
         pmix(mix; D=0.5) = static_params(dt=1.25e-3, t_max=0.02, diff_monomer=D, monomer_mobility=mix)
         Random.seed!(44)
         sm, _ = simulate(pmix([(0.5, 0.0), (0.5, 0.1)]); override_count=6, camera=cam32)
-        @test_logs (:warn, r"output records .* deprecated") simulate(pmix([(0.5, 0.0), (0.5, 0.1)]); starting_conditions=sm, camera=cam32)
+        @test_logs (:warn, r"output records .* deprecated") simulate(
+            pmix([(0.5, 0.0), (0.5, 0.1)]); starting_conditions=sm, camera=cam32)
         @test_logs (:warn, r"saved D") match_mode=:any simulate(
             pmix(Tuple{Float64,Float64}[]); starting_conditions=sm, camera=cam32)
         @test_logs (:warn, r"saved D") match_mode=:any simulate(
@@ -1845,7 +1846,8 @@ end
                                            e.partner_id) for e in s.emitters]
         X = wrap(f32, s)
         @test all(e -> e.photons != 1234.567 * 0.005, X.emitters)
-        sx = @test_logs (:warn, r"output records .* deprecated") simulate(cfg(dt=0.0025, mix=mixA); starting_conditions=X, camera=cam32)[1]
+        sx = @test_logs (:warn, r"output records .* deprecated") simulate(
+            cfg(dt=0.0025, mix=mixA); starting_conditions=X, camera=cam32)[1]
         @test all(e -> e.photons == Float32(1234.567 * 0.0025), sx.emitters)
         @test sx.metadata["monomer_D"] == s.metadata["monomer_D"] && sx.metadata["rate_source"] == "γ"
     end
@@ -1860,14 +1862,16 @@ end
         # SHOULD-1: a run concatenated with itself (two last-frame records of a track at one timestamp) has unknown
         # provenance: no γ, rate source, saved D or class, one warning; each molecule keeps its photons per record
         X = wrap(vcat(s.emitters, s.emitters), s)
-        x = @test_logs (:warn, r"extract_end_state is deprecated") (:warn, r"same timestamp") extract_end_state(X)
+        x = @test_logs((:warn, r"extract_end_state is deprecated"),
+                       (:warn, r"same timestamp"), extract_end_state(X))
         @test !any(k -> haskey(x.metadata, k), ("γ", "rate_source", "monomer_D", "monomer_class"))
         @test length(x.emitters) == 4
         sx = @test_logs (:warn, r"same timestamp") match_mode=:any simulate(cfg(dt=0.0025); starting_conditions=X, camera=cam32)[1]
         @test sx.metadata["rate_source"] == "photons" && all(e -> e.photons == 1e4 * 0.005, sx.emitters)
         # NOTE: a time-cut subset of one run keeps each track's saved D, without a warning
         cut = wrap(filter(e -> e.frame < s.n_frames, s.emitters), s)
-        sc = @test_logs (:warn, r"output records .* deprecated") simulate(cfg(); starting_conditions=cut, camera=cam32)[1]
+        sc = @test_logs (:warn, r"output records .* deprecated") simulate(
+            cfg(); starting_conditions=cut, camera=cam32)[1]
         @test sc.metadata["monomer_D"] == s.metadata["monomer_D"]
         # NOTE: the mixture warning's advice names γ, which the Vector path needs to keep a γ rate
         @test_logs (:warn, r"and γ, to keep a γ rate") match_mode=:any simulate(cfg(mix=[(1.0, 0.1)]); starting_conditions=s, camera=cam32)
@@ -1891,7 +1895,8 @@ end
         sl, _ = simulate(static_params(dt=0.005, t_max=0.03, box_size=5.0, diff_monomer=0.3, monomer_mobility=[(0.5, 0.0), (0.5, 0.2)],
                                        r_react=1e-6); γ=1e4, override_count=4, camera=cam32)
         for C in (SMLMSim.SMLMData.cat_smld([sb, sl]), SMLMSim.SMLMData.merge_smld([sb, sl]))
-            x = @test_logs (:warn, r"extract_end_state is deprecated") (:warn, r"provenance unknown") extract_end_state(C)
+            x = @test_logs((:warn, r"extract_end_state is deprecated"),
+                           (:warn, r"provenance unknown"), extract_end_state(C))
             @test !any(k -> haskey(x.metadata, k), ("γ", "rate_source", "monomer_D", "monomer_class"))
             sx = @test_logs (:warn, r"provenance unknown") match_mode=:any simulate(cfg(dt=0.0025); starting_conditions=C, camera=cam32)[1]
             @test sx.metadata["rate_source"] == "photons" && all(e -> e.photons == 1e4 * 0.005, sx.emitters)
