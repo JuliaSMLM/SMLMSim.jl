@@ -2157,6 +2157,13 @@ end
     end
 end
 
+# A records type of another package that continues through its own extract_end_state
+# method, as through 0.7.3
+struct WrappedDiffusionRun <: SMLMSim.SMLD
+    inner::BasicSMLD
+end
+SMLMSim.extract_end_state(w::WrappedDiffusionRun) = SMLMSim.extract_end_state(w.inner)
+
 @testset "Diffusion continuation from the end state" begin
     cfg(n_frames; kw...) = DiffusionSMLMConfig(; density=2.0, box_size=3.0,
         diff_monomer=0.2, diff_dimer=0.1, k_off=2.0, r_react=0.03, d_dimer=0.05, dt=0.002,
@@ -2360,5 +2367,17 @@ end
         @test said("output records") == 1
         @test said("extract_end_state is deprecated") == 1
         @test_logs (:warn, r"info.end_state") match_mode=:any extract_final_state(smld)
+    end
+
+    @testset "another records type continues through its own end-state method" begin
+        Random.seed!(7)
+        smld, info = simulate(cfg(3); γ=5e4)
+        Random.seed!(8)
+        a, _ = @test_logs (:warn, r"output records .* is deprecated") match_mode=:any (
+            simulate(cfg(3); starting_conditions=WrappedDiffusionRun(smld)))
+        Random.seed!(8)
+        b, _ = simulate(cfg(3); starting_conditions=info.end_state)
+        @test !isempty(a.emitters)
+        @test [rec(e) for e in a.emitters] == [rec(e) for e in b.emitters]
     end
 end
