@@ -56,6 +56,7 @@ All simulations use consistent physical units:
 - `AbstractDiffusingEmitter`: Base type for diffusing emitters
   - `DiffusingEmitter2D`: 2D emitter with diffusion state
   - `DiffusingEmitter3D`: 3D emitter with diffusion state
+- `DiffusionState`: Where a diffusion run ended (`info.end_state`), to continue it exactly
 
 ## Essential Types
 
@@ -170,8 +171,30 @@ struct SimInfo <: AbstractSMLMInfo
     n_emitters::Int                 # Total emitters simulated
     n_localizations::Int            # Total localizations generated
     n_frames::Int                   # Number of frames
+    end_state::Any                  # Diffusion only: the DiffusionState to continue the run
 end
 ```
+
+#### DiffusionState
+
+Where a diffusion run ended, returned as `info.end_state` of a diffusion `simulate`. Pass it back as
+`starting_conditions` to continue the run exactly; each molecule keeps its D, class and emission rate.
+
+```julia
+struct DiffusionState{E<:AbstractDiffusingEmitter}
+    emitters::Vector{E}           # one per molecule where the run ended (timestamp t_end, last frame)
+    monomer_D::Dict{Int,Float64}  # each molecule's own monomer D (μm²/s), drawn from a mixture
+    monomer_class::Dict{Int,Int}  # the monomer_mobility population each D was drawn from
+    dt::Float64                   # the step (s) at which each emitter's photons per record was set
+end
+```
+
+A continuation numbers its frames from 1 and its times from 0: its frame f and time t are frame
+n + f and time t_end + t of one uninterrupted run, with n and t_end the frame and timestamp the
+state's emitters carry. A molecule without a saved D (a run without a mixture) gets what a new
+molecule gets. The constructor throws `ArgumentError` for a `dt` that is not finite and positive, a
+repeated track_id, a negative or non-finite D, or a class without a D; `simulate` also requires the
+config's `ndims` and box to hold the state. An empty state continues as a run with no molecules.
 
 #### ImageInfo
 
@@ -736,8 +759,9 @@ lifetime = analyze_dimer_lifetime(smld)
 # Per-frame dimer ground truth: rows of (frame, track_id, partner_id, bound_fraction, t_form, t_break)
 truth = frame_dimer_truth(smld)
 
-# Continue a run from its exact end state (each track keeps its D)
-smld2, info2 = simulate(params; starting_conditions=smld)  # resumes at extract_end_state(smld)
+# Continue a run from its exact end state (each molecule keeps its D, class and rate)
+smld2, info2 = simulate(params; starting_conditions=info.end_state)
+# (starting_conditions=smld is deprecated, removed in 0.8.0)
 
 # Track state changes over time
 state_history = SMLMSim.InteractionDiffusion.track_state_changes(smld)

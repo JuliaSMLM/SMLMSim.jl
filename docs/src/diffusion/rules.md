@@ -125,7 +125,9 @@ The construction cannot fit when its fit test fails:
 
 ## Continuation
 
-These rules apply when `starting_conditions` is an SMLD or the output of `extract_end_state`.
+These rules apply when `starting_conditions` is an SMLD or the output of `extract_end_state`. Both are
+deprecated and removed in 0.8.0, together with these rules; continue a run from `info.end_state` instead, which
+carries each molecule's diffusion coefficient, class and rate as values and needs none of the checks below.
 
 **Brightness.** Without an explicit `γ`, a continuation restamps every resumed molecule to `γ·dt` at the current `dt`
 only when both hold:
