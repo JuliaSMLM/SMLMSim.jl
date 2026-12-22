@@ -1,271 +1,4 @@
-"""
-    DiffusionSMLMConfig <: SMLMSimParams
-
-Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
-
-# Fields
-- `density::Float64`: number density (molecules/um² in 2D, molecules/um³ in 3D)
-- `box_size::Float64`: simulation box size (μm)
-- `diff_monomer::Float64`: monomer diffusion coefficient (μm²/s)
-- `diff_dimer::Float64`: dimer diffusion coefficient (μm²/s)
-- `diff_dimer_rot::Float64`: dimer rotational diffusion coefficient (rad²/s)
-- `k_off::Float64`: dimer dissociation rate (s⁻¹)
-- `r_react::Float64`: reaction radius (μm): two monomers closer than this form a pair, by their distance in
-  Float64 from the stored coordinates, to the minimum image under periodic boundaries (0.7.1 took the plain
-  difference, so no pair formed across a periodic edge)
-- `d_dimer::Float64`: monomer separation in dimer (μm)
-  On dissociation the partners are placed at least `r_react` apart along the pair axis (the
-  minimum-image distance under periodic boundaries), so a pair does not re-form at the next step only
-  because `d_dimer < r_react`. Under `pair_mobility = :min` an immobile partner stays put and the other
-  is placed from it, mirrored across it on each axis it would leave a reflecting box (if both are
-  immobile, the lower `track_id` stays and the higher one moves); otherwise, including every pair under
-  `:fixed`, both move apart about their midpoint, shifted inward just enough to fit a reflecting box or
-  wrapped under periodic boundaries. When that cannot fit along the pair's axis (a box of about
-  `2·r_react` or less), the partners stay where they are, and `simulate` warns once per run. Partners
-  already `r_react` or more apart (by minimum image, computed in Float64 from their stored coordinates)
-  keep their positions: every pair bound at `d_dimer`, when `d_dimer` exceeds `r_react` by more than
-  rounding and the box is at least `2·d_dimer`. In a smaller box a pair can be closer than `d_dimer` (a
-  reflecting anchored formation that kept its separation, or a periodic bond whose minimum image is
-  shorter), and one closer than `r_react` moves at the split. The rules: docs/src/diffusion/rules.md.
-  A mobile partner can still diffuse back within `r_react` in its free step and re-form: that is
-  geminate re-encounter in the contact model, not a re-capture bug.
-- `dt::Float64`: physics step (s); also sets the sub-steps per frame (motion blur):
-  camera_exposure and 1/camera_framerate should be integer multiples of dt (otherwise
-  `simulate` rounds to the nearest step count and warns)
-- `t_max::Float64`: total simulation time (s); rounded down to whole frame periods
-  (`t_max` shorter than one frame period simulates one frame, with a warning)
-- `ndims::Int`: number of dimensions (2 or 3)
-- `boundary::String`: boundary condition type ("periodic" or "reflecting")
-- `camera_framerate::Float64`: camera frames per second (Hz)
-- `camera_exposure::Float64`: camera exposure time per frame (s)
-- `monomer_mobility::Vector{Tuple{Float64,Float64}}`: optional mixture of monomer mobility
-  populations, each entry `(fraction, D)` with fractions summing to 1 and `D` in μm²/s.
-  Each molecule draws its population once, at initialization or when it enters through
-  `starting_conditions` without a saved D (a `DiffusionState`, or an SMLD from `simulate`,
-  carries each molecule's D and class), and keeps its own `D` as a monomer, including after
-  dissociation. Empty (default) means every monomer uses `diff_monomer`. Under
-  `pair_mobility = :fixed` dimers always use `diff_dimer`. The drawn values are stored in
-  `smld.metadata["monomer_D"]` (track_id => D; a track at `diff_monomer` has no entry, so
-  read it with `get(smld.metadata["monomer_D"], id, diff_monomer)`), and each molecule's
-  population index in `smld.metadata["monomer_class"]` (track_id => Int; 1 when empty,
-  unless the `starting_conditions` carry the class; a carried class is an index into the
-  mixture that drew it).
-- `pair_mobility::Symbol`: how a bound pair diffuses. `:fixed` (default, the 0.7 behaviour):
-  every pair diffuses with `diff_dimer` and rotates with `diff_dimer_rot`. `:min`: a pair moves at
-  `min(D1, D2) × diff_dimer/diff_monomer`, with `D1`, `D2` the partners' monomer D (from
-  `monomer_mobility`, or `diff_monomer`), so two partners at `diff_monomer` move at `diff_dimer` (as
-  under `:fixed`) and a pair with an immobile partner does not move; the rotation scales the same way
-  (`diff_dimer_rot × D_pair/diff_dimer`; with `diff_dimer = 0` a `:min` pair does not rotate, while a
-  `:fixed` pair still rotates with `diff_dimer_rot`). On formation an immobile partner keeps its
-  position and the other is placed `d_dimer` from it (in a reflecting box, mirrored across the immobile
-  partner on each axis it would leave, so the bond stays `d_dimer` long; if some axis fits neither way,
-  possible only when `box_size < 2·d_dimer`, it keeps its position); if both are immobile the lower
-  `track_id` stays. `:min` requires `diff_monomer > 0`. Stored in `smld.metadata["pair_mobility"]`.
-  Under either setting a mobile pair in a reflecting box is rigid: at formation, if an end is outside
-  the box, both partners move to `d_dimer/2` either side of their midpoint, shifted inward just enough
-  to fit, and while bound the pair's center folds off the walls moved in by each end's half-extent as
-  often as it crosses them, so both partners stay inside at `d_dimer` apart (when `box_size < d_dimer`
-  each partner is reflected on its own, as in 0.7.1). Under periodic boundaries, the default, a bound
-  pair moves from its partner's minimum image, so a pair straddling the boundary moves by one step, and a
-  pair forms from its partner's minimum image too (across the edge as anywhere else), with each partner
-  wrapped into the box on the formation step.
-  Under `:fixed` forming a pair places both partners `d_dimer` apart about their midpoint and a bound
-  pair moves and rotates, even when a member is immobile (monomer D = 0), and on dissociation a pair
-  closer than `r_react` is spread about its midpoint; `simulate` warns once per run when a step moves an
-  immobile member, recorded or not; `:min` keeps such a pair in place.
-
-Photons: `simulate` takes `γ`, the emission rate in photons/s. Each of the
-`n_sub` records of a frame (`substeps_per_frame`) carries `γ·dt`, so a frame holds `γ·n_sub·dt`
-photons: `γ·camera_exposure` when `camera_exposure` is an integer multiple of `dt` and not longer
-than the frame period `1/camera_framerate`. There is no field for γ; it is a keyword of `simulate`.
-
-# Examples
-```julia
-# Default parameters
-params = DiffusionSMLMConfig()
-
-# Custom parameters
-params = DiffusionSMLMConfig(
-    density = 1.0,           # 1 molecule per um³ in this 3D example (per um² in 2D)
-    box_size = 20.0,         # 20um × 20um × 20um box
-    diff_monomer = 0.2,      # 0.2 μm²/s
-    diff_dimer = 0.1,        # 0.1 μm²/s
-    diff_dimer_rot = 0.8,    # 0.8 rad²/s
-    k_off = 0.1,             # 0.1 s⁻¹
-    r_react = 0.02,          # 20nm reaction radius
-    d_dimer = 0.06,          # 60nm dimer separation
-    dt = 0.005,              # 5ms time step
-    t_max = 20.0,            # 20s simulation
-    ndims = 3,               # 3D simulation
-    boundary = "reflecting", # reflecting boundaries
-    camera_framerate = 20.0, # 20 frames per second
-    camera_exposure = 0.04   # 40ms exposure per frame
-)
-
-# Mixed mobility: 85% immobile, 5% slow, 10% mobile monomers
-params = DiffusionSMLMConfig(
-    monomer_mobility = [(0.85, 0.0), (0.05, 0.08), (0.10, 0.38)]
-)
-```
-"""
-Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
-    density::Float64 = 1.0
-    box_size::Float64 = 10.0
-    diff_monomer::Float64 = 0.1
-    diff_dimer::Float64 = 0.05
-    diff_dimer_rot::Float64 = 0.5
-    k_off::Float64 = 0.2
-    r_react::Float64 = 0.01
-    d_dimer::Float64 = 0.05
-    dt::Float64 = 0.01
-    t_max::Float64 = 10.0
-    ndims::Int = 2
-    boundary::String = "periodic"
-    
-    # Camera imaging parameters
-    camera_framerate::Float64 = 10.0     # Frames per second
-    camera_exposure::Float64 = 0.1       # Exposure time in seconds
-
-    # Monomer mobility mixture: (fraction, D) entries; empty means diff_monomer for all
-    monomer_mobility::Vector{Tuple{Float64,Float64}} = Tuple{Float64,Float64}[]
-
-    # Rule for the diffusion of a bound pair: :fixed (diff_dimer for every pair) or :min
-    pair_mobility::Symbol = :fixed
-    
-    function DiffusionSMLMConfig(
-        density, box_size, diff_monomer, diff_dimer, diff_dimer_rot,
-        k_off, r_react, d_dimer, dt, t_max, ndims, boundary,
-        camera_framerate, camera_exposure, monomer_mobility, pair_mobility
-    )
-        # Input validation
-        if density <= 0
-            throw(ArgumentError("Density must be positive"))
-        end
-        if box_size <= 0
-            throw(ArgumentError("Box size must be positive"))
-        end
-        if diff_monomer < 0
-            throw(ArgumentError("Monomer diffusion coefficient must be non-negative"))
-        end
-        if diff_dimer < 0
-            throw(ArgumentError("Dimer diffusion coefficient must be non-negative"))
-        end
-        if diff_dimer_rot < 0
-            throw(ArgumentError("Dimer rotational diffusion coefficient must be non-negative"))
-        end
-        if k_off < 0
-            throw(ArgumentError("Dissociation rate must be non-negative"))
-        end
-        if r_react <= 0
-            throw(ArgumentError("Reaction radius must be positive"))
-        end
-        if d_dimer <= 0
-            throw(ArgumentError("Dimer separation must be positive"))
-        end
-        if dt <= 0
-            throw(ArgumentError("Time step must be positive"))
-        end
-        if t_max <= 0
-            throw(ArgumentError("Maximum simulation time must be positive"))
-        end
-        if ndims != 2 && ndims != 3
-            throw(ArgumentError("Number of dimensions must be 2 or 3"))
-        end
-        if boundary != "periodic" && boundary != "reflecting"
-            throw(ArgumentError("Boundary condition must be 'periodic' or 'reflecting'"))
-        end
-        # Camera parameter validation
-        if camera_framerate <= 0
-            throw(ArgumentError("Camera framerate must be positive"))
-        end
-        if camera_exposure <= 0
-            throw(ArgumentError("Camera exposure time must be positive"))
-        end
-        # Monomer mobility mixture validation
-        if !isempty(monomer_mobility)
-            if any(m -> !(m[1] > 0), monomer_mobility)
-                throw(ArgumentError("Monomer mobility fractions must be positive"))
-            end
-            if any(m -> !(isfinite(m[2]) && m[2] >= 0), monomer_mobility)
-                throw(ArgumentError("Monomer mobility diffusion coefficients must be non-negative"))
-            end
-            if !(abs(sum(m -> m[1], monomer_mobility) - 1) <= 1e-9)
-                throw(ArgumentError("Monomer mobility fractions must sum to 1"))
-            end
-        end
-        # Pair mobility rule validation
-        if pair_mobility != :fixed && pair_mobility != :min
-            throw(ArgumentError("pair_mobility must be :fixed or :min"))
-        end
-        if pair_mobility == :min && !(diff_monomer > 0)
-            throw(ArgumentError("pair_mobility = :min requires diff_monomer > 0 (it is the scale reference)"))
-        end
-        
-        new(density, box_size, diff_monomer, diff_dimer, diff_dimer_rot,
-            k_off, r_react, d_dimer, dt, t_max, ndims, boundary,
-            camera_framerate, camera_exposure, monomer_mobility, pair_mobility)
-    end
-end
-
-"""
-    substeps_per_frame(params::DiffusionSMLMConfig) -> (n_sub, steps_per_frame)
-
-Number of physics steps `dt` inside one exposure (`n_sub`) and in one frame period
-(`steps_per_frame`). Internal. Timing that is not an integer multiple of `dt` is rounded
-to the nearest step count, and an exposure longer than the frame period is capped at the
-frame period; each case warns (once) with the rule applied.
-"""
-function substeps_per_frame(params::DiffusionSMLMConfig)
-    r_sub = params.camera_exposure / params.dt
-    r_frame = 1 / (params.camera_framerate * params.dt)
-    n_sub = max(1, round(Int, r_sub))
-    steps_per_frame = max(1, round(Int, r_frame))
-    if abs(r_sub - n_sub) > 1e-9 * max(1, r_sub)
-        @warn "camera_exposure=$(params.camera_exposure) is not an integer multiple of dt=$(params.dt); using n_sub=$n_sub sub-steps per frame (effective exposure $(n_sub * params.dt) s)" maxlog=1
-    end
-    if abs(r_frame - steps_per_frame) > 1e-9 * max(1, r_frame)
-        @warn "the frame period 1/camera_framerate=$(1 / params.camera_framerate) is not an integer multiple of dt=$(params.dt); using $steps_per_frame steps per frame (effective frame period $(steps_per_frame * params.dt) s)" maxlog=1
-    end
-    if n_sub > steps_per_frame
-        @warn "camera_exposure=$(params.camera_exposure) is longer than the frame period 1/camera_framerate=$(1 / params.camera_framerate); capping the exposure at the frame period ($steps_per_frame sub-steps); use camera_exposure ≤ 1/camera_framerate" maxlog=1
-        n_sub = steps_per_frame
-    end
-    return n_sub, steps_per_frame
-end
-
-"""
-    draw_monomer_class(params::DiffusionSMLMConfig) -> Int
-
-Draw the index of the `params.monomer_mobility` component a monomer belongs to (`1` when
-the mixture is empty, with no random draw). Internal.
-"""
-function draw_monomer_class(params::DiffusionSMLMConfig)
-    isempty(params.monomer_mobility) && return 1
-    u = rand()
-    c = 0.0
-    for (k, (frac, _)) in enumerate(params.monomer_mobility)
-        c += frac
-        u < c && return k
-    end
-    return length(params.monomer_mobility)
-end
-
-"""
-    _pair_motion(params::DiffusionSMLMConfig, D1::Real, D2::Real) -> (D, D_rot)
-
-Translational and rotational diffusion coefficients of a bound pair whose partners have
-monomer coefficients `D1` and `D2`. `:fixed` gives `(diff_dimer, diff_dimer_rot)`. `:min` gives
-`(0, 0)` when either partner is immobile (the pair is anchored), otherwise
-`D = min(D1, D2) * diff_dimer / diff_monomer` and `D_rot = diff_dimer_rot * D / diff_dimer`
-(`0` when `diff_dimer == 0`): two partners at `diff_monomer` give `(diff_dimer, diff_dimer_rot)`,
-as under `:fixed`. Internal.
-"""
-function _pair_motion(params::DiffusionSMLMConfig, D1::Real, D2::Real)
-    params.pair_mobility == :min || return params.diff_dimer, params.diff_dimer_rot
-    (D1 == 0 || D2 == 0) && return 0.0, 0.0
-    D = min(D1, D2) * params.diff_dimer / params.diff_monomer
-    return D, params.diff_dimer > 0 ? params.diff_dimer_rot * (D / params.diff_dimer) : 0.0
-end
+# A diffusion run: the starting molecules, `simulate`, and the records it returns as an SMLD.
 
 """
     initialize_emitters(params::DiffusionSMLMConfig, photons::Union{Nothing,Real}=nothing;
@@ -358,157 +91,6 @@ function build_emitters(params::DiffusionSMLMConfig, photons::Float64, override_
     
     return emitters
 end
-
-# Under :fixed, note in `flag` a pair step (formation, bound motion or dissociation) that moved an immobile member. Internal.
-function _note_immobile!(flag, params::DiffusionSMLMConfig, D1, D2, e1, e2, d1, d2)
-    (flag === nothing || params.pair_mobility != :fixed) && return nothing
-    ((D1 == 0 && _coords(d1) != _coords(e1)) || (D2 == 0 && _coords(d2) != _coords(e2))) && (flag[] = true)
-    return nothing
-end
-
-"""
-    update_system(emitters::Vector{<:AbstractDiffusingEmitter}, params::DiffusionSMLMConfig, dt::Float64;
-                  track_D=nothing, moved_immobile=nothing, split_unfit=nothing)
-
-Update all emitters based on Smoluchowski diffusion dynamics. Monomers diffuse with
-`track_D[track_id]` when the track has an entry, otherwise with `params.diff_monomer`.
-
-# Arguments
-- `emitters::Vector{<:AbstractDiffusingEmitter}`: Current emitters state
-- `params::DiffusionSMLMConfig`: Simulation parameters
-- `dt::Float64`: Time step
-- `track_D::Union{Nothing,Dict{Int,Float64}}=nothing`: Per-track monomer diffusion coefficients
-- `moved_immobile::Union{Nothing,Base.RefValue{Bool}}=nothing`: Set to `true` when, under `pair_mobility = :fixed`,
-  a formation, a bound step or a dissociation moves a member whose monomer D is 0 (`simulate` warns once per run
-  from it)
-- `split_unfit::Union{Nothing,Base.RefValue{Bool}}=nothing`: Set to `true` when a dissociated pair closer than
-  `r_react` cannot be placed `r_react` apart along its axis and stays where it is (`simulate` warns once per run
-  from it)
-
-# Returns
-- `Vector{<:AbstractDiffusingEmitter}`: Updated emitters
-"""
-function update_system(emitters::Vector{<:AbstractDiffusingEmitter}, params::DiffusionSMLMConfig, dt::Float64;
-                       track_D::Union{Nothing,Dict{Int,Float64}}=nothing,
-                       moved_immobile::Union{Nothing,Base.RefValue{Bool}}=nothing,
-                       split_unfit::Union{Nothing,Base.RefValue{Bool}}=nothing)
-    monomer_D(id) = track_D === nothing ? params.diff_monomer : get(track_D, id, params.diff_monomer)
-    # Create new array for updated emitters
-    new_emitters = Vector{eltype(emitters)}()
-    
-    # Create a set of IDs that have been processed
-    processed = Set{Int}()
-    
-    # Process all emitters
-    for (i, e1) in enumerate(emitters)
-        e1.track_id in processed && continue
-        
-        if e1.state == :monomer
-            # Check if this monomer forms a dimer with any other monomer
-            found_dimer = false
-            
-            for j in i+1:length(emitters)
-                e2 = emitters[j]
-                e2.track_id in processed && continue
-                e2.state == :monomer || continue
-                
-                if can_dimerize(e1, e2, params.r_react, _period(params))
-                    # Create new dimer pair
-                    D1, D2 = monomer_D(e1.track_id), monomer_D(e2.track_id)
-                    # Under :min an immobile partner keeps its position (both immobile: the lower track_id)
-                    anchor = _anchor(params, e1, e2, D1, D2)
-                    # The placement rule, once in Float64, oriented along the Float64
-                    # minimum-image displacement (+x only when it is exactly zero)
-                    v = _dispv(_pos(e1), _pos(e2), _period(params))
-                    d1, d2 = _place_pair(e1, e2, anchor, v, params)
-                    _note_immobile!(moved_immobile, params, D1, D2, e1, e2, d1, d2)
-                    push!(new_emitters, d1, d2)
-                    push!(processed, e1.track_id, e2.track_id)
-                    found_dimer = true
-                    break
-                end
-            end
-            
-            # If didn't form a dimer, update as monomer
-            if !found_dimer
-                # Apply diffusion
-                new_e = diffuse(e1, monomer_D(e1.track_id), dt)
-                
-                # Apply boundary conditions
-                new_e = apply_boundary(new_e, params.box_size, params.boundary)
-                
-                push!(new_emitters, new_e)
-                push!(processed, e1.track_id)
-            end
-        elseif e1.state == :dimer && !(e1.track_id in processed)
-            # Check for dissociation
-            if should_dissociate(e1, params.k_off, dt)
-                # Find partner and create two new monomers
-                m1, m2 = dissociate(e1, emitters)
-                D1, D2 = monomer_D(m1.track_id), monomer_D(m2.track_id)
-                u1, u2 = _unbind(m1, m2, params, D1, D2, split_unfit)
-                _note_immobile!(moved_immobile, params, D1, D2, m1, m2, u1, u2)
-                m1, m2 = u1, u2
-                
-                # Apply diffusion to each new monomer
-                m1 = diffuse(m1, monomer_D(m1.track_id), dt)
-                m2 = diffuse(m2, monomer_D(m2.track_id), dt)
-                
-                # Apply boundary conditions
-                m1 = apply_boundary(m1, params.box_size, params.boundary)
-                m2 = apply_boundary(m2, params.box_size, params.boundary)
-                
-                push!(new_emitters, m1, m2)
-                push!(processed, e1.track_id, e1.partner_id)
-            else
-                # Find partner and update dimer
-                partner_idx = findfirst(e -> e.track_id == e1.partner_id, emitters)
-                if !isnothing(partner_idx) && !(emitters[partner_idx].track_id in processed)
-                    e2 = emitters[partner_idx]
-                    
-                    D1, D2 = monomer_D(e1.track_id), monomer_D(e2.track_id)
-                    D_pair, rot = _pair_motion(params, D1, D2)
-                    if _anchor(params, e1, e2, D1, D2) !== nothing
-                        # An immobile partner pins the pair: no translation, rotation or RNG draws
-                        d1 = restamp(e1; timestamp=e1.timestamp + dt)
-                        d2 = restamp(e2; timestamp=e2.timestamp + dt)
-                    else
-                        # Apply dimer diffusion to the bond (the center from the partner's
-                        # Float64 minimum image, never a rounded one), oriented along the
-                        # Float64 minimum-image displacement; then the boundary to the pair
-                        # as a rigid body, in Float64, each end converted once
-                        v = _dispv(_pos(e1), _pos(e2), _period(params))
-                        p1 = _pos(e1)
-                        c, h = _bound_step(p1, _image(_pos(e2), p1, params), D_pair, rot,
-                                           params.d_dimer, dt, v)
-                        d1, d2 = _move_pair(restamp(e1; timestamp=e1.timestamp + dt),
-                                            restamp(e2; timestamp=e2.timestamp + dt), c, h, params.d_dimer, params)
-                        _note_immobile!(moved_immobile, params, D1, D2, e1, e2, d1, d2)
-                    end
-                    
-                    push!(new_emitters, d1, d2)
-                    push!(processed, e1.track_id, e2.track_id)
-                else
-                    @warn "dimer partner $(e1.partner_id) of track $(e1.track_id) not found; the emitter is dropped, as in 0.7" maxlog=1
-                end
-            end
-        end
-    end
-    
-    return new_emitters
-end
-
-"""
-    restamp(e::AbstractDiffusingEmitter; photons, timestamp, frame, state, partner_id)
-
-Copy of a diffusing emitter with the given fields replaced. Internal.
-"""
-restamp(e::DiffusingEmitter2D{T}; photons=e.photons, timestamp=e.timestamp, frame=e.frame,
-        state=e.state, partner_id=e.partner_id) where T =
-    DiffusingEmitter2D{T}(e.x, e.y, photons, timestamp, frame, e.dataset, e.track_id, state, partner_id)
-restamp(e::DiffusingEmitter3D{T}; photons=e.photons, timestamp=e.timestamp, frame=e.frame,
-        state=e.state, partner_id=e.partner_id) where T =
-    DiffusingEmitter3D{T}(e.x, e.y, e.z, photons, timestamp, frame, e.dataset, e.track_id, state, partner_id)
 
 """
     add_camera_frame_emitters!(camera_emitters, emitters, time, frame_num, params)
@@ -715,7 +297,7 @@ function simulate(params::DiffusionSMLMConfig;
     end
 
     # Where the run starts: random positions, or one of the kinds of `starting_conditions`
-    # (one `_start` method each, below), then the checks every start shares
+    # (one `_start` method each, in continuation.jl), then the checks every start shares
     prior_D = prior_class = prior_mix = sim_params = nothing
     γ_val = γ_new
     if starting_conditions === nothing
@@ -892,281 +474,6 @@ function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, phot
     return diffusing_emitters
 end
 
-"""
-    extract_end_state(smld::BasicSMLD{T,E}) where {T, E<:AbstractDiffusingEmitter}
-
-Deprecated, removed in 0.8.0: continue a run from `info.end_state`, the
-[`DiffusionState`](@ref) `simulate` returns, which needs none of the checks below. Warns
-once per session.
-
-Reduce a diffusion simulation to its exact end state, for use as `starting_conditions`.
-Returns a `BasicSMLD` with one emitter per track and photons unchanged.
-
-`simulate` stores the exact end state (the live emitters at the start of the frame after
-the last) in `smld.metadata["final_state"]`, and that is returned when the SMLD's last frame is
-unchanged from that run (the latest record per track of the last frame matches
-`metadata["last_frame_latest"]`). Otherwise (filtered, edited or re-wrapped
-without metadata) the record with the largest timestamp per track in the last frame present is
-used, with its photons as they are; tracks absent from that frame are not resumed. The result carries
-copies of `"γ"`, `"rate_source"`, `"dt"`, `"monomer_mobility"`, `"monomer_D"` and `"monomer_class"` when
-present. A concatenation or merge of runs has unknown provenance: metadata `"concatenated_from"` or
-`"merged_from"` (written by SMLMData's `cat_smld` and `merge_smld`), or, as a backstop, a last frame
-holding two records of one track at the same timestamp, which no single run produces. Then the latest
-record per track (the first of tied ones) is resumed, `"γ"`, `"rate_source"`, `"monomer_D"` and
-`"monomer_class"` are left out, and one warning is given. `simulate` then applies the continuation rule: a γ-set rate is restamped to γ·dt only if
-every molecule carries γ·dt at the saved dt, and otherwise photons per record are kept; a kept D stays,
-other tracks take the current setting. Extracting twice gives the same result. Continuation assumes the
-SMLD comes from one simulation run, or a filtered subset of one; continuing a concatenation of different
-runs is unsupported, and the γ check is a consistency check that cannot detect a molecule from another
-run that happens to carry γ·dt.
-
-# Arguments
-- `smld::BasicSMLD`: SMLD of diffusing emitters from `simulate`
-
-# Returns
-- `BasicSMLD`: One emitter per track, `n_frames = 1`, every emitter at `frame = 1`
-
-# Example
-```julia
-params = DiffusionSMLMConfig(t_max=5.0)
-smld, info = simulate(params)
-
-# Deprecated: continue from the records
-params_new = DiffusionSMLMConfig(t_max=10.0, diff_monomer=0.2)
-smld_continued, info2 = simulate(params_new; starting_conditions=extract_end_state(smld))
-# Instead:
-smld_continued, info2 = simulate(params_new; starting_conditions=info.end_state)
-```
-"""
-function extract_end_state(smld::BasicSMLD{T,E}) where {T, E<:AbstractDiffusingEmitter}
-    @warn string("extract_end_state is deprecated and will be removed in 0.8.0; ",
-                 "continue a run from info.end_state, the DiffusionState simulate ",
-                 "returns") maxlog=1
-    return _extract_end_state(smld)
-end
-
-# Another SMLD type continues through its own `extract_end_state` method, as through 0.7.3.
-# Internal.
-_extract_end_state(smld::SMLD) = extract_end_state(smld)
-
-# `extract_end_state` without its deprecation warning, for the deprecated SMLD start of
-# `simulate`. Internal.
-function _extract_end_state(smld::BasicSMLD{T,E}) where {T, E<:AbstractDiffusingEmitter}
-    # SMLMData's cat_smld / merge_smld keys, or (a backstop for a hand-built concatenation) two last-frame records of
-    # one track at one timestamp, which no single run produces: unknown provenance
-    tie = haskey(smld.metadata, "concatenated_from") || haskey(smld.metadata, "merged_from") || _has_tie(smld.emitters)
-    final = get(smld.metadata, "final_state", nothing)
-    exact = !tie && final !== nothing && _final_state_matches(smld, final)
-    resumed = exact ? final : _last_frame_latest(smld.emitters)
-    final_emitters = [restamp(e; frame=1) for e in resumed]
-
-    metadata = Dict{String,Any}("n_substeps" => 1)
-    for key in ("simulation_type", "simulation_parameters", "dt", "camera_framerate", "camera_exposure", "γ", "rate_source",
-                "monomer_mobility", "monomer_D", "monomer_class")
-        tie && key in ("γ", "rate_source", "monomer_D", "monomer_class") && continue
-        haskey(smld.metadata, key) && (metadata[key] = _md_copy(smld.metadata[key]))
-    end
-    tie && @warn "extract_end_state: a concatenation or merge of runs (metadata \"concatenated_from\" or \"merged_from\", or two last-frame records of one track at the same timestamp), which continuation does not support; provenance unknown: no γ, rate source or saved D is carried, so each molecule keeps its photons per record and takes the current diff_monomer or monomer_mobility" maxlog=1
-    # A second extraction takes the stored path and returns the same emitters in the same order
-    metadata["final_state"] = final_emitters
-    metadata["last_frame_latest"] = _last_frame_latest(final_emitters)
-    return BasicSMLD(final_emitters, smld.camera, 1, smld.n_datasets, metadata)
-end
-
-# Relative tolerance of the continuation check that a molecule carries γ·dt, so an SMLD converted to Float32 or
-# written and read back keeps its rate
-const CONTINUATION_RTOL = 1e-6
-
-# The extract's metadata holds copies, so editing it leaves the source unchanged. Internal.
-_md_copy(v::Union{AbstractDict,AbstractVector}) = copy(v)
-_md_copy(v::SMLMSimParams) = deepcopy(v)
-_md_copy(v) = v
-
-# Two records of one track at one timestamp in the last frame present. Internal.
-function _has_tie(emitters)
-    isempty(emitters) && return false
-    max_frame = maximum(e -> e.frame, emitters)
-    seen = Set{Tuple{Int,Float64}}()
-    for e in emitters
-        e.frame == max_frame || continue
-        key = (e.track_id, Float64(e.timestamp))
-        key in seen && return true
-        push!(seen, key)
-    end
-    return false
-end
-
-# The stored final state belongs to the emitters only if their last frame is the one the run
-# recorded: the latest record per track there equals the stored copy. Filters, concatenation
-# and edits that change the last frame fail this. Internal.
-function _final_state_matches(smld::SMLD, final)
-    ref = get(smld.metadata, "last_frame_latest", nothing)
-    ref === nothing && return false
-    return _last_frame_latest(smld.emitters) == ref
-end
-
-# One emitter per track: the record with the largest timestamp, sorted by track_id. Internal.
-function _latest_per_track(emitters)
-    latest = Dict{Int,eltype(emitters)}()
-    for e in emitters
-        if !haskey(latest, e.track_id) || e.timestamp > latest[e.track_id].timestamp
-            latest[e.track_id] = e
-        end
-    end
-    return [latest[id] for id in sort!(collect(keys(latest)))]
-end
-
-# Where a run starts, one method per kind of `starting_conditions`: the starting emitters
-# with their photons per record for this run (`emitters`), each molecule's saved D and class
-# (`D`, `class`; `nothing`: none), the source run's mixture and settings (`mix`,
-# `sim_params`; SMLD only), the rate every molecule was restamped to (`γ_restamp`;
-# `nothing`: each keeps its own) and how the rate was set (`rate_source`). Internal.
-function _start(state::DiffusionState, params::DiffusionSMLMConfig, γ, rate_source)
-    es = state.emitters
-    _check_state(es, state.monomer_D, state.monomer_class, state.dt)
-    i = findfirst(e -> length(_coords(e)) != params.ndims, es)
-    i === nothing || throw(ArgumentError(string(
-        "starting_conditions: the state holds $(length(_coords(es[i])))-dimensional ",
-        "molecules and this config has ndims = $(params.ndims)")))
-    i = findfirst(e -> any(c -> !(0 <= c <= params.box_size), _coords(e)), es)
-    i === nothing || throw(ArgumentError(string(
-        "starting_conditions: molecule $(es[i].track_id) of the state lies outside this ",
-        "config's box, [0, $(params.box_size)] μm")))
-    _mixture_kept(state, params.monomer_mobility) || @warn string(
-        "starting_conditions: each molecule of the DiffusionState keeps the D and class ",
-        "it was drawn, although this config's monomer_mobility no longer has its ",
-        "population at that D; its class refers to the mixture that drew it; pass ",
-        "info.end_state.emitters for fresh draws") maxlog=1
-    # each molecule keeps its emission rate: photons per record scale with the step
-    γ_restamp = γ === nothing ? nothing : Float64(γ)
-    scale = params.dt / state.dt
-    emitters = γ_restamp !== nothing ?
-               [restamp(e; photons=γ_restamp * params.dt) for e in es] :
-               params.dt == state.dt ? es :
-               [restamp(e; photons=e.photons * scale) for e in es]
-    return (emitters=emitters, D=state.monomer_D, class=state.monomer_class, mix=nothing,
-            sim_params=nothing, γ_restamp=γ_restamp,
-            rate_source=γ === nothing ? "photons" : rate_source)
-end
-
-function _start(smld::SMLD, params::DiffusionSMLMConfig, γ, rate_source)
-    _check_records(smld)
-    @warn string("simulate: continuing a diffusion run from its output records (an SMLD ",
-                 "as starting_conditions) is deprecated and will be removed in 0.8.0; ",
-                 "pass info.end_state of that run") maxlog=1
-    # Exact end state of the previous run, one emitter per track
-    start_smld = _extract_end_state(smld)
-    es = start_smld.emitters
-    isempty(es) && error("Starting conditions contain no emitters")
-    eltype(es) <: AbstractDiffusingEmitter ||
-        error("Starting conditions must contain diffusing emitters")
-    md = start_smld.metadata
-    γ_restamp, rate_source = γ !== nothing ? (Float64(γ), rate_source) : _saved_rate(md, es)
-    emitters = γ_restamp === nothing ? es :
-               [restamp(e; photons=γ_restamp * params.dt) for e in es]
-    # A saved D belongs to the tracks extract_end_state kept it for; a run without a mixture
-    # saves none
-    saved_D = get(md, "monomer_D", nothing)
-    D = saved_D === nothing || isempty(saved_D) ? nothing : saved_D
-    return (emitters=emitters, D=D, class=get(md, "monomer_class", nothing),
-            mix=get(md, "monomer_mobility", nothing),
-            sim_params=get(md, "simulation_parameters", nothing), γ_restamp=γ_restamp,
-            rate_source=rate_source)
-end
-
-function _start(es::AbstractVector{<:AbstractDiffusingEmitter},
-                params::DiffusionSMLMConfig, γ, rate_source)
-    ids = [e.track_id for e in es]
-    if length(unique(ids)) != length(ids)
-        @warn string("starting_conditions has repeated track_id values; deduplicated to ",
-                     "the latest record per track; pass info.end_state of a run to ",
-                     "continue it exactly") maxlog=1
-        es = _latest_per_track(es)
-    end
-    isempty(params.monomer_mobility) || @warn string(
-        "Vector starting_conditions get fresh monomer_mobility draws; pass ",
-        "info.end_state of a run to keep each molecule's D") maxlog=1
-    isempty(es) && error("Starting conditions contain no emitters")
-    γ_restamp = γ === nothing ? nothing : Float64(γ)
-    emitters = γ_restamp === nothing ? es :
-               [restamp(e; photons=γ_restamp * params.dt) for e in es]
-    return (emitters=emitters, D=nothing, class=nothing, mix=nothing, sim_params=nothing,
-            γ_restamp=γ_restamp, rate_source=γ === nothing ? "photons" : rate_source)
-end
-
-# An SMLD start needs the records of a diffusion run; another SMLD type is left to its own
-# `extract_end_state`. Internal.
-_check_records(::BasicSMLD{T,E}) where {T, E<:AbstractDiffusingEmitter} = nothing
-_check_records(smld::BasicSMLD) = throw(ArgumentError(string(
-    "starting_conditions: an SMLD start needs the records of a diffusion run (diffusing ",
-    "emitters); got records of type $(eltype(smld.emitters))")))
-_check_records(::SMLD) = nothing
-
-# Without γ, an SMLD start restamps only when the source's rate was set with γ and every
-# molecule carries γ·dt_saved; otherwise each keeps its photons per record, as in 0.7.1.
-# Returns the rate to restamp to (or nothing) and the rate source. Internal.
-function _saved_rate(md, es)
-    saved_γ, saved_dt = get(md, "γ", nothing), get(md, "dt", nothing)
-    claims_γ = get(md, "rate_source", nothing) == "γ"
-    carries(e) = saved_γ isa Real && saved_dt isa Real &&
-                 isapprox(e.photons, saved_γ * saved_dt; rtol=CONTINUATION_RTOL)
-    claims_γ && all(carries, es) && return (Float64(saved_γ), "γ")
-    claims_γ && @warn string(
-        "starting_conditions: the source's rate was set with γ = $saved_γ, but not every ",
-        "resumed molecule carries γ·dt at its saved dt (edited photons or missing dt); ",
-        "each keeps its photons per record, as in 0.7.1; pass γ to restamp every ",
-        "molecule") maxlog=1
-    return (nothing, get(md, "rate_source", nothing) == "default" ? "default" : "photons")
-end
-
-# Whether each molecule's saved class names a population of `mix` at the molecule's saved D
-# (a D saved without a class is looked up by D). Internal.
-_mixture_kept(state::DiffusionState, mix) = all(state.monomer_D) do (id, D)
-    k = get(state.monomer_class, id, nothing)
-    k === nothing ? any(c -> c[2] == D, mix) : 1 <= k <= length(mix) && mix[k][2] == D
-end
-
-# The rate shared by every emitter's photons per record at step dt, or nothing. Internal.
-function _common_rate(es, dt)
-    isempty(es) && return nothing
-    p1 = es[1].photons
-    return all(e -> e.photons == p1, es) ? Float64(p1) / dt : nothing
-end
-
-# Latest record of each track in the largest frame present. Internal.
-function _last_frame_latest(emitters)
-    isempty(emitters) && return similar(emitters, 0)
-    max_frame = maximum(e -> e.frame, emitters)
-    return _latest_per_track([e for e in emitters if e.frame == max_frame])
-end
-
-"""
-    extract_final_state(smld::SMLD)
-
-Deprecated, removed in 0.8.0: continue a run from `info.end_state`, the
-[`DiffusionState`](@ref) `simulate` returns.
-
-Returns a `Vector`. For an SMLD of diffusing emitters, one emitter per track: the record with
-the largest timestamp in the last frame, photons unchanged, sorted by track_id. For any other
-SMLD (for example fitted emitters, which have no timestamp), every record in the largest frame,
-as in 0.7.1.
-"""
-function extract_final_state(smld::SMLD)
-    Base.depwarn(string("extract_final_state is deprecated and will be removed in 0.8.0; ",
-                        "select the records of the largest frame directly: filter(e -> ",
-                        "e.frame == maximum(e -> e.frame, smld.emitters), smld.emitters)"),
-                 :extract_final_state; force=true)
-    max_frame = maximum(e -> e.frame, smld.emitters)
-    return filter(e -> e.frame == max_frame, smld.emitters)
-end
-
-function extract_final_state(smld::BasicSMLD{T,E}) where {T, E<:AbstractDiffusingEmitter}
-    Base.depwarn(string("extract_final_state is deprecated and will be removed in 0.8.0; ",
-                        "continue a run from info.end_state, the DiffusionState simulate ",
-                        "returns"), :extract_final_state; force=true)
-    return _last_frame_latest(smld.emitters)
-end
-
 # Contiguous runs of sorted indices as text: [1, 2, 3, 7] -> "1-3, 7". Internal.
 function _index_runs(v::Vector{Int})
     runs = String[]
@@ -1202,4 +509,86 @@ function _warn_camera_outside_box(camera::AbstractCamera, box::Real)
     isempty(part) || (msg *= "; pixel " * join(part, " and ") * " lie partly outside it")
     @warn msg maxlog=1
     return nothing
+end
+
+# SMLD conversion utilities
+"""
+    create_smld(emitters::Vector{<:AbstractDiffusingEmitter}, camera::AbstractCamera, params::DiffusionSMLMConfig)
+
+Convert a collection of diffusing emitters to a BasicSMLD object.
+
+# Arguments
+- `emitters::Vector{<:AbstractDiffusingEmitter}`: Collection of emitters from simulation
+- `camera::AbstractCamera`: Camera model for imaging
+- `params::DiffusionSMLMConfig`: Simulation parameters, stored as `metadata["simulation_parameters"]`; its `dt`
+  is also stored as `metadata["dt"]`, a snapshot that later edits of the mutable config do not change
+- `track_D::Dict{Int,Float64}`: Per-track monomer diffusion coefficients, stored as `metadata["monomer_D"]`; the
+  config's mixture is stored as `metadata["monomer_mobility"]`, a copy that later edits of the config do not change
+- `track_class::Dict{Int,Int}`: Per-track mobility class (index into `monomer_mobility`), stored as `metadata["monomer_class"]`
+- `γ::Union{Nothing,Real}=nothing`: Emission rate, photons/s, stored as `metadata["γ"]`; no key when `nothing`
+- `rate_source::Union{Nothing,String}=nothing`: How the rate was set (`"γ"`, `"photons"` or `"default"`), stored as
+  `metadata["rate_source"]`; no key when `nothing`
+- `n_frames::Union{Nothing,Int}=nothing`: Frame count of the movie; the largest frame present when `nothing`
+
+# Returns
+- `BasicSMLD`: SMLD containing all emitters for further analysis or visualization
+"""
+function create_smld(emitters::Vector{<:AbstractDiffusingEmitter}, camera::AbstractCamera, params::DiffusionSMLMConfig;
+                     track_D::Dict{Int,Float64}=Dict{Int,Float64}(),
+                     track_class::Dict{Int,Int}=Dict{Int,Int}(),
+                     γ::Union{Nothing,Real}=nothing, rate_source::Union{Nothing,String}=nothing,
+                     n_frames::Union{Nothing,Int}=nothing)
+    # Determine max frame number
+    max_frame = n_frames !== nothing ? n_frames : isempty(emitters) ? 0 : maximum(e -> e.frame, emitters)
+    
+    # Create metadata
+    metadata = Dict{String,Any}(
+        "simulation_type" => "diffusion",
+        "simulation_parameters" => params,
+        "dt" => params.dt,
+        "camera_framerate" => params.camera_framerate,
+        "camera_exposure" => params.camera_exposure,
+        "n_substeps" => substeps_per_frame(params)[1],
+        "monomer_D" => track_D,
+        "monomer_class" => track_class,
+        "monomer_mobility" => copy(params.monomer_mobility),
+        "pair_mobility" => params.pair_mobility
+    )
+    γ === nothing || (metadata["γ"] = γ)
+    rate_source === nothing || (metadata["rate_source"] = rate_source)
+    
+    # Create SMLD object
+    return BasicSMLD(
+        emitters,
+        camera,
+        max_frame,       # nframes based on camera framerate
+        1,               # ndatasets
+        metadata
+    )
+end
+
+"""
+    get_frame(smld::BasicSMLD, frame_num::Int)
+
+Extract emitters from a specific frame.
+
+# Arguments
+- `smld::BasicSMLD`: SMLD containing all emitters
+- `frame_num::Int`: Frame number to extract
+
+# Returns
+- `BasicSMLD`: New SMLD containing only emitters from the specified frame
+"""
+function get_frame(smld::BasicSMLD, frame_num::Int)
+    # Filter emitters by frame
+    frame_emitters = filter(e -> e.frame == frame_num, smld.emitters)
+    
+    # Create new SMLD with same metadata
+    return BasicSMLD(
+        frame_emitters,
+        smld.camera,
+        1,  # Single frame
+        smld.n_datasets,
+        copy(smld.metadata)
+    )
 end
