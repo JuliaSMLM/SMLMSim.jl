@@ -47,9 +47,8 @@ smld, info = simulate(params; γ=1e4)
 
 # Extract coordinates based on monomer/dimer state for a specific frame
 function extract_frame_by_state(smld, frame_num)
-    # This approach doesn't use our new utility functions directly yet,
-    # but demonstrates what would be useful additions in the future
-    # (e.g., get_frame and filter_by_state functions)
+    # SMLMSim.InteractionDiffusion.get_frame and filter_by_state do the same for an SMLD;
+    # here the steps are written out
     
     # Filter emitters for this frame the traditional way
     frame_emitters = filter(e -> e.frame == frame_num, smld.emitters)

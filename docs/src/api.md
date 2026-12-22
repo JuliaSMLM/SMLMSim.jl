@@ -4,12 +4,22 @@ CurrentModule = SMLMSim
 
 # API
 
-The public types and functions of SMLMSim, grouped by task. `using SMLMSim` makes them available by name; the
-few written here with their module, such as `SMLMSim.InteractionDiffusion.get_frame`, are used in that form.
+The public types and functions of SMLMSim, grouped by task. After `using SMLMSim` you call them by their own
+name, `simulate(...)`; each title below also shows the module that defines it, which you leave out. Seven are
+the exception and are called through their module:
 
-SMLMSim also exports the camera, emitter and SMLD types it takes from SMLMData (`AbstractCamera`, `IdealCamera`,
-`SCMOSCamera`, `AbstractEmitter`, `Emitter2D`, `Emitter3D`, `Emitter2DFit`, `Emitter3DFit`, `BasicSMLD`,
-`AbstractSMLMConfig`, `AbstractSMLMInfo`); SMLMData documents them.
+- `SMLMSim.Core.compute_equilibrium_distribution`
+- `SMLMSim.Core.sample_discrete`
+- `SMLMSim.InteractionDiffusion.AbstractDiffusingEmitter`
+- `SMLMSim.InteractionDiffusion.create_smld`
+- `SMLMSim.InteractionDiffusion.filter_by_state`
+- `SMLMSim.InteractionDiffusion.get_frame`
+- `SMLMSim.InteractionDiffusion.track_state_changes`
+
+`using SMLMSim` also provides the camera, emitter and SMLD types shared by the lab's packages: `AbstractCamera`,
+`IdealCamera`, `SCMOSCamera`, `AbstractEmitter`, `Emitter2D`, `Emitter3D`, `Emitter2DFit`, `Emitter3DFit`,
+`BasicSMLD`, `AbstractSMLMConfig` and `AbstractSMLMInfo`. They are documented in the
+[SMLMCore API](https://juliasmlm.github.io/SMLMCore.jl/stable/api/).
 
 ## Main entry points
 
@@ -128,6 +138,8 @@ get_tracks
 ```
 
 ## Camera images and noise
+
+The main function here is [`gen_images`](@ref), under Main entry points.
 
 ```@docs
 gen_image

@@ -49,9 +49,9 @@ Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
   `pair_mobility = :fixed` dimers always use `diff_dimer`. The drawn values are stored in
   `smld.metadata["monomer_D"]` (track_id => D; a track at `diff_monomer` has no entry, so
   read it with `get(smld.metadata["monomer_D"], id, diff_monomer)`), and each molecule's
-  population index in `smld.metadata["monomer_class"]` (track_id => Int; 1 when empty,
-  unless the `starting_conditions` carry the class; a carried class is an index into the
-  mixture that drew it).
+  population index in `smld.metadata["monomer_class"]` (track_id => Int). Both are empty for a run
+  without a mixture, unless the `starting_conditions` carry them; a carried class is an index
+  into the mixture that drew it.
 - `pair_mobility::Symbol`: how a bound pair diffuses. `:fixed` (default, the 0.7 behaviour):
   every pair diffuses with `diff_dimer` and rotates with `diff_dimer_rot`. `:min`: a pair moves at
   `min(D1, D2) × diff_dimer/diff_monomer`, with `D1`, `D2` the partners' monomer D (from
@@ -77,7 +77,7 @@ Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
   immobile member, recorded or not; `:min` keeps such a pair in place.
 
 Photons: `simulate` takes `γ`, the emission rate in photons/s. Each of the
-`n_sub` records of a frame (`substeps_per_frame`) carries `γ·dt`, so a frame holds `γ·n_sub·dt`
+`n_sub` records of a frame (`smld.metadata["n_substeps"]`) carries `γ·dt`, so a frame holds `γ·n_sub·dt`
 photons: `γ·camera_exposure` when `camera_exposure` is an integer multiple of `dt` and not longer
 than the frame period `1/camera_framerate`. There is no field for γ; it is a keyword of `simulate`.
 

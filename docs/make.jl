@@ -40,7 +40,8 @@ makedocs(;
         "API" => "api.md",
         "Internals" => "internals.md",
     ],
-    # every public name must be on the API page: one that is missing fails the build
+    # the build fails when a public name with a docstring is on no page; test/test_core.jl checks
+    # that every public name is on the API page
     checkdocs=:public,
     warnonly=Documenter.except(:missing_docs),
 )
