@@ -59,8 +59,10 @@ import ..Core: SMLMSimParams
 import ..SimInfo
 
 include("types.jl")
-include("smoluchowski.jl")
+include("config.jl")
 include("helpers.jl")
+include("smoluchowski.jl")
+include("continuation.jl")
 include("analysis.jl")
 
 # Core types and functions for diffusion simulation

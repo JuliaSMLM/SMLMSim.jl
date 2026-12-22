@@ -229,3 +229,15 @@ Base.:(==)(a::DiffusionState, b::DiffusionState) =
 Base.hash(s::DiffusionState, h::UInt) =
     hash(s.dt, hash(s.monomer_class,
                     hash(s.monomer_D, hash(s.emitters, hash(:DiffusionState, h)))))
+
+"""
+    restamp(e::AbstractDiffusingEmitter; photons, timestamp, frame, state, partner_id)
+
+Copy of a diffusing emitter with the given fields replaced. Internal.
+"""
+restamp(e::DiffusingEmitter2D{T}; photons=e.photons, timestamp=e.timestamp, frame=e.frame,
+        state=e.state, partner_id=e.partner_id) where T =
+    DiffusingEmitter2D{T}(e.x, e.y, photons, timestamp, frame, e.dataset, e.track_id, state, partner_id)
+restamp(e::DiffusingEmitter3D{T}; photons=e.photons, timestamp=e.timestamp, frame=e.frame,
+        state=e.state, partner_id=e.partner_id) where T =
+    DiffusingEmitter3D{T}(e.x, e.y, e.z, photons, timestamp, frame, e.dataset, e.track_id, state, partner_id)

@@ -644,86 +644,141 @@ function apply_boundary(e::DiffusingEmitter3D{T}, box_size::Float64, boundary::S
     end
 end
 
-# SMLD conversion utilities
-"""
-    create_smld(emitters::Vector{<:AbstractDiffusingEmitter}, camera::AbstractCamera, params::DiffusionSMLMConfig)
-
-Convert a collection of diffusing emitters to a BasicSMLD object.
-
-# Arguments
-- `emitters::Vector{<:AbstractDiffusingEmitter}`: Collection of emitters from simulation
-- `camera::AbstractCamera`: Camera model for imaging
-- `params::DiffusionSMLMConfig`: Simulation parameters, stored as `metadata["simulation_parameters"]`; its `dt`
-  is also stored as `metadata["dt"]`, a snapshot that later edits of the mutable config do not change
-- `track_D::Dict{Int,Float64}`: Per-track monomer diffusion coefficients, stored as `metadata["monomer_D"]`; the
-  config's mixture is stored as `metadata["monomer_mobility"]`, a copy that later edits of the config do not change
-- `track_class::Dict{Int,Int}`: Per-track mobility class (index into `monomer_mobility`), stored as `metadata["monomer_class"]`
-- `γ::Union{Nothing,Real}=nothing`: Emission rate, photons/s, stored as `metadata["γ"]`; no key when `nothing`
-- `rate_source::Union{Nothing,String}=nothing`: How the rate was set (`"γ"`, `"photons"` or `"default"`), stored as
-  `metadata["rate_source"]`; no key when `nothing`
-- `n_frames::Union{Nothing,Int}=nothing`: Frame count of the movie; the largest frame present when `nothing`
-
-# Returns
-- `BasicSMLD`: SMLD containing all emitters for further analysis or visualization
-"""
-function create_smld(emitters::Vector{<:AbstractDiffusingEmitter}, camera::AbstractCamera, params::DiffusionSMLMConfig;
-                     track_D::Dict{Int,Float64}=Dict{Int,Float64}(),
-                     track_class::Dict{Int,Int}=Dict{Int,Int}(),
-                     γ::Union{Nothing,Real}=nothing, rate_source::Union{Nothing,String}=nothing,
-                     n_frames::Union{Nothing,Int}=nothing)
-    # Determine max frame number
-    max_frame = n_frames !== nothing ? n_frames : isempty(emitters) ? 0 : maximum(e -> e.frame, emitters)
-    
-    # Create metadata
-    metadata = Dict{String,Any}(
-        "simulation_type" => "diffusion",
-        "simulation_parameters" => params,
-        "dt" => params.dt,
-        "camera_framerate" => params.camera_framerate,
-        "camera_exposure" => params.camera_exposure,
-        "n_substeps" => substeps_per_frame(params)[1],
-        "monomer_D" => track_D,
-        "monomer_class" => track_class,
-        "monomer_mobility" => copy(params.monomer_mobility),
-        "pair_mobility" => params.pair_mobility
-    )
-    γ === nothing || (metadata["γ"] = γ)
-    rate_source === nothing || (metadata["rate_source"] = rate_source)
-    
-    # Create SMLD object
-    return BasicSMLD(
-        emitters,
-        camera,
-        max_frame,       # nframes based on camera framerate
-        1,               # ndatasets
-        metadata
-    )
+# Under :fixed, note in `flag` a pair step (formation, bound motion or dissociation) that moved an immobile member. Internal.
+function _note_immobile!(flag, params::DiffusionSMLMConfig, D1, D2, e1, e2, d1, d2)
+    (flag === nothing || params.pair_mobility != :fixed) && return nothing
+    ((D1 == 0 && _coords(d1) != _coords(e1)) || (D2 == 0 && _coords(d2) != _coords(e2))) && (flag[] = true)
+    return nothing
 end
 
 """
-    get_frame(smld::BasicSMLD, frame_num::Int)
+    update_system(emitters::Vector{<:AbstractDiffusingEmitter}, params::DiffusionSMLMConfig, dt::Float64;
+                  track_D=nothing, moved_immobile=nothing, split_unfit=nothing)
 
-Extract emitters from a specific frame.
+Update all emitters based on Smoluchowski diffusion dynamics. Monomers diffuse with
+`track_D[track_id]` when the track has an entry, otherwise with `params.diff_monomer`.
 
 # Arguments
-- `smld::BasicSMLD`: SMLD containing all emitters
-- `frame_num::Int`: Frame number to extract
+- `emitters::Vector{<:AbstractDiffusingEmitter}`: Current emitters state
+- `params::DiffusionSMLMConfig`: Simulation parameters
+- `dt::Float64`: Time step
+- `track_D::Union{Nothing,Dict{Int,Float64}}=nothing`: Per-track monomer diffusion coefficients
+- `moved_immobile::Union{Nothing,Base.RefValue{Bool}}=nothing`: Set to `true` when, under `pair_mobility = :fixed`,
+  a formation, a bound step or a dissociation moves a member whose monomer D is 0 (`simulate` warns once per run
+  from it)
+- `split_unfit::Union{Nothing,Base.RefValue{Bool}}=nothing`: Set to `true` when a dissociated pair closer than
+  `r_react` cannot be placed `r_react` apart along its axis and stays where it is (`simulate` warns once per run
+  from it)
 
 # Returns
-- `BasicSMLD`: New SMLD containing only emitters from the specified frame
+- `Vector{<:AbstractDiffusingEmitter}`: Updated emitters
 """
-function get_frame(smld::BasicSMLD, frame_num::Int)
-    # Filter emitters by frame
-    frame_emitters = filter(e -> e.frame == frame_num, smld.emitters)
+function update_system(emitters::Vector{<:AbstractDiffusingEmitter}, params::DiffusionSMLMConfig, dt::Float64;
+                       track_D::Union{Nothing,Dict{Int,Float64}}=nothing,
+                       moved_immobile::Union{Nothing,Base.RefValue{Bool}}=nothing,
+                       split_unfit::Union{Nothing,Base.RefValue{Bool}}=nothing)
+    monomer_D(id) = track_D === nothing ? params.diff_monomer : get(track_D, id, params.diff_monomer)
+    # Create new array for updated emitters
+    new_emitters = Vector{eltype(emitters)}()
     
-    # Create new SMLD with same metadata
-    return BasicSMLD(
-        frame_emitters,
-        smld.camera,
-        1,  # Single frame
-        smld.n_datasets,
-        copy(smld.metadata)
-    )
+    # Create a set of IDs that have been processed
+    processed = Set{Int}()
+    
+    # Process all emitters
+    for (i, e1) in enumerate(emitters)
+        e1.track_id in processed && continue
+        
+        if e1.state == :monomer
+            # Check if this monomer forms a dimer with any other monomer
+            found_dimer = false
+            
+            for j in i+1:length(emitters)
+                e2 = emitters[j]
+                e2.track_id in processed && continue
+                e2.state == :monomer || continue
+                
+                if can_dimerize(e1, e2, params.r_react, _period(params))
+                    # Create new dimer pair
+                    D1, D2 = monomer_D(e1.track_id), monomer_D(e2.track_id)
+                    # Under :min an immobile partner keeps its position (both immobile: the lower track_id)
+                    anchor = _anchor(params, e1, e2, D1, D2)
+                    # The placement rule, once in Float64, oriented along the Float64
+                    # minimum-image displacement (+x only when it is exactly zero)
+                    v = _dispv(_pos(e1), _pos(e2), _period(params))
+                    d1, d2 = _place_pair(e1, e2, anchor, v, params)
+                    _note_immobile!(moved_immobile, params, D1, D2, e1, e2, d1, d2)
+                    push!(new_emitters, d1, d2)
+                    push!(processed, e1.track_id, e2.track_id)
+                    found_dimer = true
+                    break
+                end
+            end
+            
+            # If didn't form a dimer, update as monomer
+            if !found_dimer
+                # Apply diffusion
+                new_e = diffuse(e1, monomer_D(e1.track_id), dt)
+                
+                # Apply boundary conditions
+                new_e = apply_boundary(new_e, params.box_size, params.boundary)
+                
+                push!(new_emitters, new_e)
+                push!(processed, e1.track_id)
+            end
+        elseif e1.state == :dimer && !(e1.track_id in processed)
+            # Check for dissociation
+            if should_dissociate(e1, params.k_off, dt)
+                # Find partner and create two new monomers
+                m1, m2 = dissociate(e1, emitters)
+                D1, D2 = monomer_D(m1.track_id), monomer_D(m2.track_id)
+                u1, u2 = _unbind(m1, m2, params, D1, D2, split_unfit)
+                _note_immobile!(moved_immobile, params, D1, D2, m1, m2, u1, u2)
+                m1, m2 = u1, u2
+                
+                # Apply diffusion to each new monomer
+                m1 = diffuse(m1, monomer_D(m1.track_id), dt)
+                m2 = diffuse(m2, monomer_D(m2.track_id), dt)
+                
+                # Apply boundary conditions
+                m1 = apply_boundary(m1, params.box_size, params.boundary)
+                m2 = apply_boundary(m2, params.box_size, params.boundary)
+                
+                push!(new_emitters, m1, m2)
+                push!(processed, e1.track_id, e1.partner_id)
+            else
+                # Find partner and update dimer
+                partner_idx = findfirst(e -> e.track_id == e1.partner_id, emitters)
+                if !isnothing(partner_idx) && !(emitters[partner_idx].track_id in processed)
+                    e2 = emitters[partner_idx]
+                    
+                    D1, D2 = monomer_D(e1.track_id), monomer_D(e2.track_id)
+                    D_pair, rot = _pair_motion(params, D1, D2)
+                    if _anchor(params, e1, e2, D1, D2) !== nothing
+                        # An immobile partner pins the pair: no translation, rotation or RNG draws
+                        d1 = restamp(e1; timestamp=e1.timestamp + dt)
+                        d2 = restamp(e2; timestamp=e2.timestamp + dt)
+                    else
+                        # Apply dimer diffusion to the bond (the center from the partner's
+                        # Float64 minimum image, never a rounded one), oriented along the
+                        # Float64 minimum-image displacement; then the boundary to the pair
+                        # as a rigid body, in Float64, each end converted once
+                        v = _dispv(_pos(e1), _pos(e2), _period(params))
+                        p1 = _pos(e1)
+                        c, h = _bound_step(p1, _image(_pos(e2), p1, params), D_pair, rot,
+                                           params.d_dimer, dt, v)
+                        d1, d2 = _move_pair(restamp(e1; timestamp=e1.timestamp + dt),
+                                            restamp(e2; timestamp=e2.timestamp + dt), c, h, params.d_dimer, params)
+                        _note_immobile!(moved_immobile, params, D1, D2, e1, e2, d1, d2)
+                    end
+                    
+                    push!(new_emitters, d1, d2)
+                    push!(processed, e1.track_id, e2.track_id)
+                else
+                    @warn "dimer partner $(e1.partner_id) of track $(e1.track_id) not found; the emitter is dropped, as in 0.7" maxlog=1
+                end
+            end
+        end
+    end
+    
+    return new_emitters
 end
-
-# The get_dimers function has been moved to analysis.jl
