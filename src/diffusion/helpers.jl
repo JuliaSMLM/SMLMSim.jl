@@ -1,43 +1,5 @@
-"""
-    Helpers for diffusion simulation.
-
-This file contains helper functions for the diffusion simulation module,
-including distance calculations and state management using dispatch-based operations.
-"""
-
-# Helper functions for geometric calculations
-"""
-    distance(e1, e2)
-
-Calculate Euclidean distance between two emitters.
-Generic implementation with multiple dispatch.
-
-# Arguments
-- `e1`: First emitter
-- `e2`: Second emitter
-
-# Returns
-- `Float64`: Distance between emitters in microns
-"""
-# Generic fallback method
-function distance(e1, e2)
-    error("No distance method implemented for $(typeof(e1)) and $(typeof(e2))")
-end
-
-# Specialized for 2D emitters
-function distance(e1::DiffusingEmitter2D{T}, e2::DiffusingEmitter2D{T}) where T <: AbstractFloat
-    sqrt((e1.x - e2.x)^2 + (e1.y - e2.y)^2)
-end
-
-# Specialized for 3D emitters
-function distance(e1::DiffusingEmitter3D{T}, e2::DiffusingEmitter3D{T}) where T <: AbstractFloat
-    sqrt((e1.x - e2.x)^2 + (e1.y - e2.y)^2 + (e1.z - e2.z)^2)
-end
-
-# Mixed dimensions (fallback)
-function distance(e1::AbstractDiffusingEmitter, e2::AbstractDiffusingEmitter)
-    error("Cannot calculate distance between different emitter dimensions")
-end
+# Helpers for the diffusion simulation: the geometry of one step (distances, orientation,
+# placement, boundaries), binding and unbinding, and conversion of the records to an SMLD.
 
 # The angles of the Float64 displacement `v`: ϕ = atan(v2, v1), and in 3D θ = atan(hypot(v1, v2), v3), so nothing
 # is squared and a tiny nonzero displacement keeps its direction (docs/src/diffusion/rules.md, Orientation); +x
@@ -82,146 +44,6 @@ function can_dimerize(e1::AbstractDiffusingEmitter, e2::AbstractDiffusingEmitter
     e1.state == :monomer &&
     e2.state == :monomer &&
     _sep(_pos(e1), _pos(e2), period) < r_react
-end
-
-"""
-    dimerize(e1::DiffusingEmitter2D, e2::DiffusingEmitter2D, d_dimer::Float64; anchor::Union{Nothing,Int}=nothing)
-
-Create two new emitters in dimer state from two monomers.
-
-# Arguments
-- `e1::DiffusingEmitter2D`: First emitter
-- `e2::DiffusingEmitter2D`: Second emitter
-- `d_dimer::Float64`: Dimer separation distance in microns
-- `anchor::Union{Nothing,Int}=nothing`: `track_id` of the emitter that keeps its position; the other is placed
-  `d_dimer` from it along the axis between them. `nothing` snaps both to the midpoint ± `d_dimer/2`.
-
-The pair is oriented along the Float64 difference of their coordinates, and along +x when they coincide.
-
-# Returns
-- `Tuple{DiffusingEmitter2D, DiffusingEmitter2D}`: Two new emitters in dimer state
-"""
-function dimerize(e1::DiffusingEmitter2D{T}, e2::DiffusingEmitter2D{T}, d_dimer::Float64;
-                  anchor::Union{Nothing,Int}=nothing) where T <: AbstractFloat
-    return _dimerize(e1, e2, d_dimer, anchor, _dispv(_pos(e1), _pos(e2), nothing))
-end
-
-# `dimerize` oriented along the Float64 displacement `v` from `e1` to `e2` (positional, so the formation step
-# passes it without boxing). Internal.
-function _dimerize(e1::DiffusingEmitter2D{T}, e2::DiffusingEmitter2D{T}, d_dimer::Float64, anchor::Union{Nothing,Int},
-                   v::NTuple{2,Float64}) where T <: AbstractFloat
-    # Calculate center of mass
-    com_x = (e1.x + e2.x) / 2
-    com_y = (e1.y + e2.y) / 2
-    
-    # Calculate new positions, oriented along v (+x when v is zero), in F on every branch: an anchor's own
-    # coordinates are widened exactly, so no position is a Union{T,Float64} (which Julia 1.10 boxes)
-    F = promote_type(T, Float64)
-    dx, dy = _half_bond(v, d_dimer / 2)
-    x1, y1, x2, y2 = com_x - dx, com_y - dy, com_x + dx, com_y + dy
-    if anchor == e1.track_id
-        x1, y1 = F(e1.x), F(e1.y)
-        x2, y2 = e1.x + 2dx, e1.y + 2dy
-    elseif anchor == e2.track_id
-        x2, y2 = F(e2.x), F(e2.y)
-        x1, y1 = e2.x - 2dx, e2.y - 2dy
-    end
-    
-    # Create new dimer emitters
-    d1 = DiffusingEmitter2D{T}(
-        x1, y1,                  # Position
-        e1.photons,              # Photons
-        e1.timestamp,            # Timestamp
-        e1.frame,                # Frame
-        e1.dataset,              # Dataset
-        e1.track_id,              # ID
-        :dimer,                  # State
-        e2.track_id                    # Partner ID
-    )
-    
-    d2 = DiffusingEmitter2D{T}(
-        x2, y2,                  # Position
-        e2.photons,              # Photons
-        e2.timestamp,            # Timestamp
-        e2.frame,                # Frame
-        e2.dataset,              # Dataset
-        e2.track_id,              # ID
-        :dimer,                  # State
-        e1.track_id                    # Partner ID
-    )
-    
-    return (d1, d2)
-end
-
-"""
-    dimerize(e1::DiffusingEmitter3D, e2::DiffusingEmitter3D, d_dimer::Float64; anchor::Union{Nothing,Int}=nothing)
-
-Create two new emitters in dimer state from two monomers in 3D.
-
-# Arguments
-- `e1::DiffusingEmitter3D`: First emitter
-- `e2::DiffusingEmitter3D`: Second emitter
-- `d_dimer::Float64`: Dimer separation distance in microns
-- `anchor::Union{Nothing,Int}=nothing`: `track_id` of the emitter that keeps its position; the other is placed
-  `d_dimer` from it along the axis between them. `nothing` snaps both to the midpoint ± `d_dimer/2`.
-
-The pair is oriented along the Float64 difference of their coordinates, and along +x when they coincide.
-
-# Returns
-- `Tuple{DiffusingEmitter3D, DiffusingEmitter3D}`: Two new emitters in dimer state
-"""
-function dimerize(e1::DiffusingEmitter3D{T}, e2::DiffusingEmitter3D{T}, d_dimer::Float64;
-                  anchor::Union{Nothing,Int}=nothing) where T <: AbstractFloat
-    return _dimerize(e1, e2, d_dimer, anchor, _dispv(_pos(e1), _pos(e2), nothing))
-end
-
-# `dimerize` oriented along the Float64 displacement `v` from `e1` to `e2` (positional, so the formation step
-# passes it without boxing). Internal.
-function _dimerize(e1::DiffusingEmitter3D{T}, e2::DiffusingEmitter3D{T}, d_dimer::Float64, anchor::Union{Nothing,Int},
-                   v::NTuple{3,Float64}) where T <: AbstractFloat
-    # Calculate center of mass
-    com_x = (e1.x + e2.x) / 2
-    com_y = (e1.y + e2.y) / 2
-    com_z = (e1.z + e2.z) / 2
-    
-    # Calculate new positions, oriented along v (+x when v is zero), in F on every branch: an anchor's own
-    # coordinates are widened exactly, so no position is a Union{T,Float64} (which Julia 1.10 boxes)
-    F = promote_type(T, Float64)
-    dx, dy, dz = _half_bond(v, d_dimer / 2)
-    x1, y1, z1 = com_x - dx, com_y - dy, com_z - dz
-    x2, y2, z2 = com_x + dx, com_y + dy, com_z + dz
-    if anchor == e1.track_id
-        x1, y1, z1 = F(e1.x), F(e1.y), F(e1.z)
-        x2, y2, z2 = e1.x + 2dx, e1.y + 2dy, e1.z + 2dz
-    elseif anchor == e2.track_id
-        x2, y2, z2 = F(e2.x), F(e2.y), F(e2.z)
-        x1, y1, z1 = e2.x - 2dx, e2.y - 2dy, e2.z - 2dz
-    end
-    
-    # Create new dimer emitters
-    d1 = DiffusingEmitter3D{T}(
-        x1, y1, z1,                          # Position
-        e1.photons,                          # Photons
-        e1.timestamp,                        # Timestamp
-        e1.frame,                            # Frame
-        e1.dataset,                          # Dataset
-        e1.track_id,                         # ID
-        :dimer,                              # State
-        e2.track_id                          # Partner ID
-    )
-    
-    d2 = DiffusingEmitter3D{T}(
-        x2, y2, z2,                          # Position
-        e2.photons,                          # Photons
-        e2.timestamp,                        # Timestamp
-        e2.frame,                            # Frame
-        e2.dataset,                          # Dataset
-        e2.track_id,                         # ID
-        :dimer,                              # State
-        e1.track_id                          # Partner ID
-    )
-    
-    return (d1, d2)
 end
 
 """
@@ -525,28 +347,6 @@ function diffuse(e::DiffusingEmitter3D{T}, diff_coef::Float64, dt::Float64) wher
     )
 end
 
-"""
-    diffuse_dimer(e1::DiffusingEmitter2D, e2::DiffusingEmitter2D, diff_trans::Float64, diff_rot::Float64, d_dimer::Float64, dt::Float64)
-
-Diffuse a dimer with both translational and rotational components.
-
-# Arguments
-- `e1::DiffusingEmitter2D`: First emitter in dimer
-- `e2::DiffusingEmitter2D`: Second emitter in dimer
-- `diff_trans::Float64`: Translational diffusion coefficient (μm²/s)
-- `diff_rot::Float64`: Rotational diffusion coefficient (rad²/s)
-- `d_dimer::Float64`: Dimer separation distance (μm)
-- `dt::Float64`: Time step (s)
-
-# Returns
-- `Tuple{DiffusingEmitter2D, DiffusingEmitter2D}`: Two new emitters with updated positions
-"""
-function diffuse_dimer(e1::DiffusingEmitter2D{T}, e2::DiffusingEmitter2D{T}, diff_trans::Float64, diff_rot::Float64, d_dimer::Float64, dt::Float64) where T <: AbstractFloat
-    c, h = _bound_step(_pos(e1), _pos(e2), diff_trans, diff_rot, d_dimer, dt,
-                    _dispv(_pos(e1), _pos(e2), nothing))
-    return _stepped(e1, c .- h, dt), _stepped(e2, c .+ h, dt)
-end
-
 # The bound step's Float64 geometry: the center of `p1` and `p2` (the Float64 positions of
 # `e1` and of its partner's minimum image) moved by the translation draws, and the half-bond
 # `h` along the orientation of the Float64 displacement `v` from `e1` to `e2` moved by the
@@ -566,28 +366,6 @@ function _bound_step(p1::NTuple{2,Float64}, p2::NTuple{2,Float64}, diff_trans::F
     return c, (r * cos(ϕ), r * sin(ϕ))
 end
 
-"""
-    diffuse_dimer(e1::DiffusingEmitter3D, e2::DiffusingEmitter3D, diff_trans::Float64, diff_rot::Float64, d_dimer::Float64, dt::Float64)
-
-Diffuse a 3D dimer with both translational and rotational components.
-
-# Arguments
-- `e1::DiffusingEmitter3D`: First emitter in dimer
-- `e2::DiffusingEmitter3D`: Second emitter in dimer
-- `diff_trans::Float64`: Translational diffusion coefficient (μm²/s)
-- `diff_rot::Float64`: Rotational diffusion coefficient (rad²/s)
-- `d_dimer::Float64`: Dimer separation distance (μm)
-- `dt::Float64`: Time step (s)
-
-# Returns
-- `Tuple{DiffusingEmitter3D, DiffusingEmitter3D}`: Two new emitters with updated positions
-"""
-function diffuse_dimer(e1::DiffusingEmitter3D{T}, e2::DiffusingEmitter3D{T}, diff_trans::Float64, diff_rot::Float64, d_dimer::Float64, dt::Float64) where T <: AbstractFloat
-    c, h = _bound_step(_pos(e1), _pos(e2), diff_trans, diff_rot, d_dimer, dt,
-                    _dispv(_pos(e1), _pos(e2), nothing))
-    return _stepped(e1, c .- h, dt), _stepped(e2, c .+ h, dt)
-end
-
 # `_bound_step` in 3D (rotation draws: ϕ, then θ)
 function _bound_step(p1::NTuple{3,Float64}, p2::NTuple{3,Float64}, diff_trans::Float64,
                      diff_rot::Float64,
@@ -604,9 +382,6 @@ function _bound_step(p1::NTuple{3,Float64}, p2::NTuple{3,Float64}, diff_trans::F
     r = d_dimer / 2
     return c, (r * sin(θ) * cos(ϕ), r * sin(θ) * sin(ϕ), r * cos(θ))
 end
-
-# `e` at the Float64 point `q` (converted to its coordinate type, no boundary), one step `dt` later
-_stepped(e::AbstractDiffusingEmitter, q, dt::Float64) = _at(restamp(e; timestamp=e.timestamp + dt), map(typeof(e.x), q))
 
 # Rigid-pair placement (docs/src/diffusion/rules.md, A bound pair and the box), shared by pair formation and
 # bound motion.
@@ -625,15 +400,6 @@ _at(e::DiffusingEmitter2D{T}, p::NTuple{2,T}) where {T} =
 _at(e::DiffusingEmitter3D{T}, p::NTuple{3,T}) where {T} =
     DiffusingEmitter3D{T}(p[1], p[2], p[3], e.photons, e.timestamp, e.frame, e.dataset, e.track_id, e.state,
                           e.partner_id)
-_inside(e::AbstractDiffusingEmitter, box::Float64) = all(c -> 0 <= c <= box, _coords(e))
-
-# `e` at the minimum image of its offset from `ref` under periodic boundaries, so a pair's center and
-# axis are those of its bond, not of its wrapped coordinates; unchanged under reflecting boundaries
-function _near(e::AbstractDiffusingEmitter, ref::AbstractDiffusingEmitter, params)
-    params.boundary == "periodic" || return e
-    T = typeof(e.x)
-    return _at(e, map(T, _image(_pos(e), _pos(ref), params)))
-end
 
 # x folded into [lo, hi] as often as it crosses either end (a triangle wave); lo when hi <= lo
 function _fold(x::Float64, lo::Float64, hi::Float64)

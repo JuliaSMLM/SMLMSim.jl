@@ -205,22 +205,6 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
     end
 end
 
-# Positional construction with a mobility mixture (#36's signature, before pair_mobility)
-DiffusionSMLMConfig(density, box_size, diff_monomer, diff_dimer, diff_dimer_rot,
-                    k_off, r_react, d_dimer, dt, t_max, ndims, boundary,
-                    camera_framerate, camera_exposure, monomer_mobility) =
-    DiffusionSMLMConfig(density, box_size, diff_monomer, diff_dimer, diff_dimer_rot,
-                        k_off, r_react, d_dimer, dt, t_max, ndims, boundary,
-                        camera_framerate, camera_exposure, monomer_mobility, :fixed)
-
-# Positional construction without a mobility mixture (the 0.7 signature)
-DiffusionSMLMConfig(density, box_size, diff_monomer, diff_dimer, diff_dimer_rot,
-                    k_off, r_react, d_dimer, dt, t_max, ndims, boundary,
-                    camera_framerate, camera_exposure) =
-    DiffusionSMLMConfig(density, box_size, diff_monomer, diff_dimer, diff_dimer_rot,
-                        k_off, r_react, d_dimer, dt, t_max, ndims, boundary,
-                        camera_framerate, camera_exposure, Tuple{Float64,Float64}[])
-
 """
     substeps_per_frame(params::DiffusionSMLMConfig) -> (n_sub, steps_per_frame)
 
@@ -285,7 +269,8 @@ end
     initialize_emitters(params::DiffusionSMLMConfig, photons::Union{Nothing,Real}=nothing;
                         γ=nothing, override_count::Union{Nothing, Int}=nothing)
 
-Create initial emitter positions for the simulation.
+Deprecated, removed in 0.8.0 (internal; `simulate` no longer calls it). Create initial emitter
+positions for the simulation.
 
 # Arguments
 - `params::DiffusionSMLMConfig`: Simulation parameters
@@ -578,8 +563,8 @@ end
              override_count::Union{Nothing, Int}=nothing,
              kwargs...)
 
-Run a Smoluchowski diffusion simulation and return a BasicSMLD object
-with emitters that have both frame number and timestamp information.
+Run a Smoluchowski diffusion simulation and return `(smld, info)`: a BasicSMLD of emitters that
+have both frame number and timestamp information, and a SimInfo.
 
 # Arguments
 - `params::DiffusionSMLMConfig`: Simulation parameters
@@ -866,6 +851,7 @@ end
     convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, photons::Float64=1000.0, state::Symbol=:monomer)
 
 Convert regular emitters to diffusing emitters for use as starting conditions.
+Kept through 0.7.x; whether it stays public is decided for 0.8.0.
 
 # Arguments
 - `emitters::Vector{<:AbstractEmitter}`: Vector of static emitters to convert

@@ -373,4 +373,51 @@ end
     )
         @test filter(n -> !isdefined(m, n), names(m)) == Symbol[]
     end
+    # A public name is listed up to three times: in its module's export, in SMLMSim's
+    # `using .Module:` list and in SMLMSim's export. The lists agree when every name SMLMSim
+    # exports from one of its modules is exported by that module, and every name a module
+    # exports is exported by SMLMSim too, except the ones listed here, which are reached
+    # through their module (for example `using SMLMSim.InteractionDiffusion`).
+    @testset "the export lists agree" begin
+        modules = (SMLMSim.Core, SMLMSim.StaticSMLM, SMLMSim.InteractionDiffusion,
+                   SMLMSim.CameraImages)
+        # every module defined inside SMLMSim is one of these, so a new one fails here until
+        # its lists are added below
+        submodules = [getfield(SMLMSim, n) for n in names(SMLMSim; all=true)
+                      if isdefined(SMLMSim, n) && getfield(SMLMSim, n) isa Module &&
+                         getfield(SMLMSim, n) !== SMLMSim &&
+                         parentmodule(getfield(SMLMSim, n)) === SMLMSim]
+        @test Set(submodules) == Set(modules)
+        top = exported(SMLMSim)
+        # exported by SMLMSim, defined in one of its modules, not exported by that module
+        @test [n for n in top if which(SMLMSim, n) in modules &&
+               !Base.isexported(which(SMLMSim, n), n)] == Symbol[]
+        module_only = Dict(
+            SMLMSim.Core => [:compute_equilibrium_distribution, :sample_discrete],
+            SMLMSim.StaticSMLM => Symbol[],
+            SMLMSim.InteractionDiffusion => [:AbstractDiffusingEmitter, :create_smld,
+                                             :filter_by_state, :get_frame,
+                                             :track_state_changes],
+            SMLMSim.CameraImages => Symbol[],
+        )
+        @testset "names only $m exports" for m in modules
+            @test sort(setdiff(exported(m), top, [nameof(m)])) == module_only[m]
+        end
+        # names a module exports but does not own (it imports them from SMLMSim or Core)
+        reexported = Dict(
+            SMLMSim.Core => Symbol[],
+            SMLMSim.StaticSMLM => [:simulate],
+            SMLMSim.InteractionDiffusion => [:simulate],
+            SMLMSim.CameraImages => [:ImageInfo, :SpectralImageInfo],
+        )
+        @testset "names $m exports but does not own" for m in modules
+            @test sort([n for n in exported(m) if n != nameof(m) && which(m, n) !== m]) ==
+                  reexported[m]
+        end
+        # a name SMLMSim and a module both export is one binding, not two of the same name
+        @testset "SMLMSim's $m names are $m's" for m in modules
+            @test [n for n in exported(m) if n in top && getfield(SMLMSim, n) !== getfield(m, n)] ==
+                  Symbol[]
+        end
+    end
 end

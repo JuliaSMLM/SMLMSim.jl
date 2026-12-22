@@ -97,6 +97,8 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
     camera_framerate::Float64 = 10.0 # camera frames per second (Hz)
     camera_exposure::Float64 = 0.1   # camera exposure time per frame (s)
     monomer_mobility::Vector{Tuple{Float64,Float64}} = Tuple{Float64,Float64}[]  # optional (fraction, D) mixture
+    pair_mobility::Symbol = :fixed  # bound pair diffusion: :fixed (diff_dimer for every pair) or :min
+                                    # (min(D1, D2) × diff_dimer/diff_monomer; needs diff_monomer > 0)
 end
 ```
 
