@@ -1,3 +1,6 @@
+# Starting a run where another ended: what each kind of `starting_conditions` starts from, and the
+# deprecated functions that rebuild an end state from a run's records.
+
 """
     extract_end_state(smld::BasicSMLD{T,E}) where {T, E<:AbstractDiffusingEmitter}
 

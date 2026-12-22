@@ -75,7 +75,10 @@ SMLMSimParams → StaticSMLMConfig, DiffusionSMLMConfig
 | Photophysics/blinking | `src/core/molecules.jl`, `src/core/photophysics.jl` |
 | CTMC (state transitions) | `src/core/ctmc.jl` |
 | Static simulation | `src/static/simulation.jl`, `src/static/parameters.jl` |
-| Diffusion simulation | `src/diffusion/smoluchowski.jl`, `src/diffusion/types.jl` |
+| Diffusion run and its settings | `src/diffusion/smoluchowski.jl`, `src/diffusion/config.jl` |
+| Diffusion physics step | `src/diffusion/step.jl` |
+| Continuing a diffusion run | `src/diffusion/continuation.jl`, `DiffusionState` in `src/diffusion/types.jl` |
+| Diffusion emitter types, dimer analysis | `src/diffusion/types.jl`, `src/diffusion/analysis.jl` |
 | Image generation | `src/camera_images/gen_images.jl`, `src/camera_images/noise.jl` |
 
 ### Dispatch Pattern

@@ -1,3 +1,5 @@
+# A diffusion run: the starting molecules, `simulate`, and the records it returns as an SMLD.
+
 """
     initialize_emitters(params::DiffusionSMLMConfig, photons::Union{Nothing,Real}=nothing;
                         γ=nothing, override_count::Union{Nothing, Int}=nothing)

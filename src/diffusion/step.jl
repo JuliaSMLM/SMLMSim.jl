@@ -1,5 +1,5 @@
-# Helpers for the diffusion simulation: the geometry of one step (distances, orientation,
-# placement, boundaries), binding and unbinding, and conversion of the records to an SMLD.
+# One physics step of a diffusion run: `update_system` (at the end), and what it uses: distances,
+# orientation, placement, boundaries, diffusion, binding and unbinding.
 
 # The angles of the Float64 displacement `v`: ϕ = atan(v2, v1), and in 3D θ = atan(hypot(v1, v2), v3), so nothing
 # is squared and a tiny nonzero displacement keeps its direction (docs/src/diffusion/rules.md, Orientation); +x

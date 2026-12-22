@@ -60,7 +60,7 @@ import ..SimInfo
 
 include("types.jl")
 include("config.jl")
-include("helpers.jl")
+include("step.jl")
 include("smoluchowski.jl")
 include("continuation.jl")
 include("analysis.jl")

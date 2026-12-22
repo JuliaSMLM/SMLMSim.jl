@@ -1,3 +1,5 @@
+# The settings of a diffusion run, and the quantities computed from them.
+
 """
     DiffusionSMLMConfig <: SMLMSimParams
 
