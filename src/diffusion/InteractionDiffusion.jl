@@ -73,6 +73,9 @@ export
     DiffusingEmitter2D,
     DiffusingEmitter3D,
 
+    # Where a run ended, to continue it
+    DiffusionState,
+
     # Core simulation functions
     simulate,              # Returns (smld, info): a BasicSMLD of diffusing emitters and a SimInfo
     

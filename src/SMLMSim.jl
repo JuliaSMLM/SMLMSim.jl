@@ -82,7 +82,8 @@ include("api.jl")
 # Import specific functions from InteractionDiffusion
 using .InteractionDiffusion: DiffusionSMLMConfig, get_dimers, frame_dimer_truth,
                             get_monomers, analyze_dimer_fraction, analyze_dimer_lifetime,
-                            DiffusingEmitter2D, DiffusingEmitter3D, extract_final_state, extract_end_state
+                            DiffusingEmitter2D, DiffusingEmitter3D, DiffusionState,
+                            extract_final_state, extract_end_state
 
 # Import from StaticSMLM
 using .StaticSMLM: StaticSMLMConfig, apply_noise
@@ -118,6 +119,7 @@ export
     # New diffusing emitter types for imaging
     DiffusingEmitter2D,
     DiffusingEmitter3D,
+    DiffusionState,
 
     # Core simulation functions
     simulate, # Will dispatch to appropriate method based on argument types
