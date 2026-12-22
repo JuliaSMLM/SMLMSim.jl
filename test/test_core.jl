@@ -439,7 +439,8 @@ end
         # the names taken from other packages are named in the text above the entries
         @test [n for n in top if n !== :SMLMSim && !ours(n) && !occursin("`$n`", page)] == Symbol[]
         # each entry has a docstring to print
-        @test [e for e in entries if !Base.Docs.hasdoc(foldl(getfield, Symbol.(split(e, '.')[2:end-1]);
-                   init=SMLMSim), Symbol(last(split(e, '.'))))] == String[]
+        documented(m, n) = any(d -> haskey(Base.Docs.meta(d), Base.Docs.Binding(m, n)), (SMLMSim, modules...))
+        owner(e) = foldl(getfield, Symbol.(split(e, '.')[2:(end - 1)]); init=SMLMSim)
+        @test [e for e in entries if !documented(owner(e), Symbol(last(split(e, '.'))))] == String[]
     end
 end
