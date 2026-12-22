@@ -37,9 +37,12 @@ makedocs(;
             "Placement and Continuation Rules" => "diffusion/rules.md"
         ],
         "Microscope Images" => "images.md",
-        "API Reference" => "api.md",
+        "API" => "api.md",
+        "Internals" => "internals.md",
     ],
-    warnonly=true,
+    # every public name must be on the API page: one that is missing fails the build
+    checkdocs=:public,
+    warnonly=Documenter.except(:missing_docs),
 )
 
 deploydocs(;
