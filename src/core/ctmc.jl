@@ -96,8 +96,20 @@ function CTMC(q::AbstractMatrix{<:Real}, simulation_time::Real, state1::Integer)
     1 <= state1 <= size(q, 1) ||
         throw(ArgumentError("Initial state must be between 1 and size(q,1)"))
     T = _rate_float_type(q, simulation_time)
+    _rows_sum_to_zero(q) ||
+        @warn "Rate matrix rows should sum to zero; matrix may not represent a valid CTMC"
     return _ctmc(_rate_matrix(q, T), _in_float_type(T, simulation_time, "simulation_time"),
                  Int(state1))
+end
+
+# Whether each row of a rate matrix sums to zero, to within the rounding of its largest rate in the
+# matrix's own number type (and at least 1e-10). Internal.
+function _rows_sum_to_zero(q::AbstractMatrix{<:Real})
+    T = eltype(q)
+    ε = Float64(eps(isconcretetype(T) && T <: AbstractFloat ? T : Float64))
+    return all(eachrow(q)) do r
+        abs(sum(r)) <= max(1e-10, 2 * length(r) * ε * maximum(abs, r))
+    end
 end
 
 # The simulation, in one floating point type
@@ -116,12 +128,6 @@ function _ctmc(q::Matrix{T}, simulation_time::T, state1::Int) where {T<:Abstract
             end
             # Valid absorbing state - no warning needed
         end
-    end
-
-    # Check for row sums approximately zero (rate matrix property)
-    row_sums = sum(q, dims=2)
-    if !all(abs.(row_sums) .< 1e-10)
-        @warn "Rate matrix rows should sum to zero; matrix may not represent a valid CTMC"
     end
 
     # state1 is in range: the public CTMC method checks it before converting

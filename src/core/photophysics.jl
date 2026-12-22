@@ -254,6 +254,10 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
     # Precompute equilibrium distribution if needed (do once, not per emitter)
     initial_state_dist = if state1 == :equilibrium
         q = f.q
+        any(i -> iszero(q[i, i]) && any(!iszero, @view q[:, i]), 2:size(q, 1)) && @warn string(
+            "state1 = :equilibrium with a dark state that is never left (photobleaching): at ",
+            "equilibrium every molecule is in it, so none emits; pass state1 = 1 to start in ",
+            "the fluorescent state, and burn_in for illumination before the recording") maxlog=1
         if size(q, 1) == 2  # Common 2-state case (on/off)
             # For 2-state case with negative diagonals
             k_on = q[2, 1]      # off->on rate
@@ -411,7 +415,7 @@ function compute_equilibrium_distribution(q::Matrix{<:AbstractFloat})
     if any(diag_vals .> 0)
         @warn "Some diagonal elements of rate matrix are positive (should be negative or zero)"
     end
-    if !all(abs.(row_sums) .< 1e-10)
+    if !_rows_sum_to_zero(q)
         @warn "Rate matrix rows do not sum to zero (maximum deviation: $(maximum(abs.(row_sums))))"
     end
     

@@ -364,7 +364,9 @@ function _bound_step(p1::NTuple{2,Float64}, p2::NTuple{2,Float64}, diff_trans::F
     return c, (r * cos(ϕ), r * sin(ϕ))
 end
 
-# `_bound_step` in 3D (rotation draws: ϕ, then θ)
+# `_bound_step` in 3D. The two rotation draws are a step in the plane perpendicular to the bond (along
+# increasing ϕ, then θ), and the bond turns by its length along the great circle in its direction, so
+# every orientation turns alike and none is preferred in the long run
 function _bound_step(p1::NTuple{3,Float64}, p2::NTuple{3,Float64}, diff_trans::Float64,
                      diff_rot::Float64,
                      d_dimer::Float64, dt::Float64, v::NTuple{3,Float64})
@@ -375,10 +377,14 @@ function _bound_step(p1::NTuple{3,Float64}, p2::NTuple{3,Float64}, diff_trans::F
     c = ((p1[1] + p2[1]) / 2 + dx, (p1[2] + p2[2]) / 2 + dy, (p1[3] + p2[3]) / 2 + dz)
     σ_rot = sqrt(2 * diff_rot * dt)
     ϕ, θ = _angles(v)
-    ϕ += rand(Normal(0, σ_rot))
-    θ += rand(Normal(0, σ_rot))
+    a = rand(Normal(0, σ_rot))
+    b = rand(Normal(0, σ_rot))
+    u = (sin(θ) * cos(ϕ), sin(θ) * sin(ϕ), cos(θ))
+    w = (-a * sin(ϕ) + b * cos(θ) * cos(ϕ), a * cos(ϕ) + b * cos(θ) * sin(ϕ), -b * sin(θ))
+    α = hypot(a, b)
     r = d_dimer / 2
-    return c, (r * sin(θ) * cos(ϕ), r * sin(θ) * sin(ϕ), r * cos(θ))
+    α == 0 && return c, r .* u
+    return c, r .* (cos(α) .* u .+ (sin(α) / α) .* w)
 end
 
 # Rigid-pair placement (docs/src/diffusion/rules.md, A bound pair and the box), shared by pair formation and
@@ -405,6 +411,12 @@ function _fold(x::Float64, lo::Float64, hi::Float64)
     w = hi - lo
     y = mod(x - lo, 2w)
     return lo + (y <= w ? y : 2w - y)
+end
+
+# x reflected off the walls of [0, box] as often as it crosses them
+function _reflect(x::Real, box::Float64)
+    y = x < 0 ? -x : x > box ? 2box - x : x
+    return 0 <= y <= box ? y : _fold(Float64(x), 0.0, box)
 end
 
 # Unit vector from p to q (their plain difference, through _disp); (1, 0, ...) when they coincide
@@ -500,8 +512,7 @@ function _move_pair(e1::E, e2::E, c::NTuple{N,Float64}, h::NTuple{N,Float64}, d_
     all(x -> 0 <= x <= box, q1) && all(x -> 0 <= x <= box, q2) && return _put(e1, q1, box), _put(e2, q2, box)
     ok, p1, p2 = _place_centered(c, h ./ (d_dimer / 2), d_dimer, box, typeof(e1.x); reflect=true)
     ok && return _at(e1, p1), _at(e2, p2)
-    refl(x) = x < 0 ? -x : x > box ? 2box - x : x
-    return _put(e1, map(refl, q1), box), _put(e2, map(refl, q2), box)
+    return _put(e1, map(x -> _reflect(x, box), q1), box), _put(e2, map(x -> _reflect(x, box), q2), box)
 end
 
 # `e` at the Float64 point `q`, converted to its coordinate type once and clamped into [0, box]
@@ -546,17 +557,8 @@ function apply_boundary(e::DiffusingEmitter2D{T}, box_size::Float64, boundary::S
         new_x = mod(new_x, box_size)
         new_y = mod(new_y, box_size)
     else  # reflecting
-        if new_x < 0
-            new_x = -new_x
-        elseif new_x > box_size
-            new_x = 2box_size - new_x
-        end
-        
-        if new_y < 0
-            new_y = -new_y
-        elseif new_y > box_size
-            new_y = 2box_size - new_y
-        end
+        new_x = _reflect(new_x, box_size)
+        new_y = _reflect(new_y, box_size)
     end
     
     # Inside [0, box_size] in T: a Float32 coordinate can round past the wall
@@ -602,23 +604,9 @@ function apply_boundary(e::DiffusingEmitter3D{T}, box_size::Float64, boundary::S
         new_y = mod(new_y, box_size)
         new_z = mod(new_z, box_size)
     else  # reflecting
-        if new_x < 0
-            new_x = -new_x
-        elseif new_x > box_size
-            new_x = 2box_size - new_x
-        end
-        
-        if new_y < 0
-            new_y = -new_y
-        elseif new_y > box_size
-            new_y = 2box_size - new_y
-        end
-        
-        if new_z < 0
-            new_z = -new_z
-        elseif new_z > box_size
-            new_z = 2box_size - new_z
-        end
+        new_x = _reflect(new_x, box_size)
+        new_y = _reflect(new_y, box_size)
+        new_z = _reflect(new_z, box_size)
     end
     
     # Inside [0, box_size] in T: a Float32 coordinate can round past the wall

@@ -22,7 +22,9 @@ function add_coordinate_noise(emitter::Emitter2DFit, σ::AbstractFloat)
     x_noisy = emitter.x + randn() * σ_scaled
     y_noisy = emitter.y + randn() * σ_scaled
     
-    return (x_noisy, y_noisy), (σ_scaled, σ_scaled)
+    # in the emitter's number type
+    T = typeof(emitter.x)
+    return T.((x_noisy, y_noisy)), T.((σ_scaled, σ_scaled))
 end
 
 function add_coordinate_noise(emitter::Emitter3DFit, σ::Vector{<:AbstractFloat})
@@ -34,7 +36,9 @@ function add_coordinate_noise(emitter::Emitter3DFit, σ::Vector{<:AbstractFloat}
     y_noisy = emitter.y + randn() * σ_scaled[2]
     z_noisy = emitter.z + randn() * σ_scaled[3]
     
-    return (x_noisy, y_noisy, z_noisy), (σ_scaled[1], σ_scaled[2], σ_scaled[3])
+    # in the emitter's number type
+    T = typeof(emitter.x)
+    return T.((x_noisy, y_noisy, z_noisy)), T.((σ_scaled[1], σ_scaled[2], σ_scaled[3]))
 end
 
 """

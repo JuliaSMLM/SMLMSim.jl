@@ -184,6 +184,9 @@ function simulate(params::StaticSMLMConfig;
         # Use appropriate default pattern if none provided
         if pattern === nothing
             pattern = params.ndims == 3 ? Nmer3D() : Nmer2D()
+        elseif params.ndims == 3 && pattern isa Pattern2D
+            @warn string("simulate: the pattern is 2D and params.ndims = 3; the pattern decides, ",
+                         "so the simulation is 2D; pass a 3D pattern for a 3D one") maxlog=1
         end
 
         # The camera's full extent, from its first to its last pixel edge (SMLMData's

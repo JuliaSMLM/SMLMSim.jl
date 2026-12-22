@@ -27,7 +27,9 @@ coordinate type.
   some axis fits neither way, a mobile pair in a reflecting box narrower than `d_dimer`.
 - **A bound step** keeps the bond `d_dimer` by minimum image, to within rounding, turned by
   the rotation draws from the displacement's direction; a mobile pair in a reflecting box
-  narrower than `d_dimer` has each end reflected on its own.
+  narrower than `d_dimer` has each end reflected on its own. In 3D the bond turns along a great circle, by
+  the same amount in every direction, so in the long run it points everywhere alike; through 0.7.3 its two
+  angles took independent steps, which crowded bonds toward the z axis (mean cos²θ 1/2 instead of 1/3).
 - **A split** of partners closer than `r_react` leaves them about `r_react` apart (the
   separation `s` of Dissociation, below), not `d_dimer`, unless the placement cannot fit.
 
