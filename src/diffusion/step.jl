@@ -19,7 +19,6 @@ function _half_bond(v::NTuple{3,Float64}, r::Float64)
     return (r * sin(θ) * cos(ϕ), r * sin(θ) * sin(ϕ), r * cos(θ))
 end
 
-# State management functions
 """
     can_dimerize(e1::AbstractDiffusingEmitter, e2::AbstractDiffusingEmitter, r_react::Float64, period=nothing)
 
@@ -279,7 +278,6 @@ function _unbind(m1::E, m2::E, params, D1::Real, D2::Real,
     return (m1, m2)
 end
 
-# Diffusion functions
 """
     diffuse(e::DiffusingEmitter2D, diff_coef::Float64, dt::Float64)
 

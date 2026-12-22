@@ -1,5 +1,6 @@
 # Starting a run where another ended: what each kind of `starting_conditions` starts from, and the
-# deprecated functions that rebuild an end state from a run's records.
+# deprecated functions that rebuild an end state from a run's records. The checks every start shares
+# (partners of dimers, saved D and class against the mixture) are in `simulate`, in smoluchowski.jl.
 
 """
     extract_end_state(smld::BasicSMLD{T,E}) where {T, E<:AbstractDiffusingEmitter}

@@ -1,5 +1,5 @@
-# Define specialized emitter types for diffusion simulation that
-# directly inherit from SMLMData.AbstractEmitter
+# The types of the diffusion simulation: the emitters (2D and 3D, under `AbstractDiffusingEmitter`,
+# an `SMLMData.AbstractEmitter`), with `restamp`, and `DiffusionState`, where a run ended.
 
 """
     AbstractDiffusingEmitter <: AbstractEmitter

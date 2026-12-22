@@ -297,7 +297,7 @@ function simulate(params::DiffusionSMLMConfig;
     end
 
     # Where the run starts: random positions, or one of the kinds of `starting_conditions`
-    # (one `_start` method each, below), then the checks every start shares
+    # (one `_start` method each, in continuation.jl), then the checks every start shares
     prior_D = prior_class = prior_mix = sim_params = nothing
     γ_val = γ_new
     if starting_conditions === nothing
@@ -592,5 +592,3 @@ function get_frame(smld::BasicSMLD, frame_num::Int)
         copy(smld.metadata)
     )
 end
-
-# The get_dimers function has been moved to analysis.jl
