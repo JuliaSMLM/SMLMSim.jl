@@ -176,7 +176,8 @@ function simulate(params::StaticSMLMConfig;
         metadata["source"] = "user_provided"
 
         # Create SMLD with true positions from starting conditions
-        smld_true = BasicSMLD(emitters, camera, 1, 1, metadata)
+        smld_true = BasicSMLD(emitters, camera, maximum(e -> e.frame, emitters; init=1),
+                              maximum(e -> e.dataset, emitters; init=1), metadata)
         n_patterns = 0  # User-provided, no patterns generated
     else
         # Use pattern-based generation (original code path)

@@ -27,9 +27,10 @@ coordinate type.
   some axis fits neither way, a mobile pair in a reflecting box narrower than `d_dimer`.
 - **A bound step** keeps the bond `d_dimer` by minimum image, to within rounding, turned by
   the rotation draws from the displacement's direction; a mobile pair in a reflecting box
-  narrower than `d_dimer` has each end reflected on its own. In 3D the bond turns along a great circle, by
-  the same amount in every direction, so in the long run it points everywhere alike; through 0.7.3 its two
-  angles took independent steps, which crowded bonds toward the z axis (mean cos²θ 1/2 instead of 1/3).
+  narrower than `d_dimer` has each end reflected on its own. In 3D its direction follows
+  rotational diffusion on a sphere: the mean cosine of the angle turned in a time t is
+  `exp(-2·diff_dimer_rot·t)`, and in the long run it points everywhere alike. Through 0.7.3 its two angles took
+  independent steps, which crowded bonds toward the z axis (mean cos²θ 1/2 instead of 1/3).
 - **A split** of partners closer than `r_react` leaves them about `r_react` apart (the
   separation `s` of Dissociation, below), not `d_dimer`, unless the placement cannot fit.
 
@@ -41,6 +42,8 @@ no random draw of its own.
 **Range.** Coordinates are micrometres. Displacements, positions and box sizes beyond about
 `1e150` in magnitude are outside the model (their squares overflow Float64), and these rules
 promise nothing there.
+
+**A monomer at a reflecting wall** is reflected as often as its step crosses a wall, on each axis.
 
 ### A bound pair and the box
 
@@ -61,8 +64,8 @@ anchor):
   orientation and bond length. The center folds into its interval as many times as it crosses a wall (a triangle
   wave).
 - So both partners stay inside the box, `d_dimer` apart to within rounding.
-- When the pair cannot fit (possible only when `box_size < d_dimer`), each partner is reflected on its own, as in
-  0.7.1.
+- When the pair cannot fit (possible only when `box_size < d_dimer`), each partner is reflected on its own, as often
+  as it crosses a wall.
 
 **Every fit** is decided against the physical box `[0, box_size]`. Formation and a bound
 step compute positions in Float64 from the stored coordinates and the partner's Float64

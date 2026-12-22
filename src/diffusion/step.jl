@@ -364,9 +364,7 @@ function _bound_step(p1::NTuple{2,Float64}, p2::NTuple{2,Float64}, diff_trans::F
     return c, (r * cos(ϕ), r * sin(ϕ))
 end
 
-# `_bound_step` in 3D. The two rotation draws are a step in the plane perpendicular to the bond (along
-# increasing ϕ, then θ), and the bond turns by its length along the great circle in its direction, so
-# every orientation turns alike and none is preferred in the long run
+# `_bound_step` in 3D (rotation: `_turn`)
 function _bound_step(p1::NTuple{3,Float64}, p2::NTuple{3,Float64}, diff_trans::Float64,
                      diff_rot::Float64,
                      d_dimer::Float64, dt::Float64, v::NTuple{3,Float64})
@@ -375,16 +373,33 @@ function _bound_step(p1::NTuple{3,Float64}, p2::NTuple{3,Float64}, diff_trans::F
     dy = rand(Normal(0, σ_trans))
     dz = rand(Normal(0, σ_trans))
     c = ((p1[1] + p2[1]) / 2 + dx, (p1[2] + p2[2]) / 2 + dy, (p1[3] + p2[3]) / 2 + dz)
-    σ_rot = sqrt(2 * diff_rot * dt)
-    ϕ, θ = _angles(v)
-    a = rand(Normal(0, σ_rot))
-    b = rand(Normal(0, σ_rot))
-    u = (sin(θ) * cos(ϕ), sin(θ) * sin(ϕ), cos(θ))
-    w = (-a * sin(ϕ) + b * cos(θ) * cos(ϕ), a * cos(ϕ) + b * cos(θ) * sin(ϕ), -b * sin(θ))
-    α = hypot(a, b)
-    r = d_dimer / 2
-    α == 0 && return c, r .* u
-    return c, r .* (cos(α) .* u .+ (sin(α) / α) .* w)
+    return c, _turn(v, diff_rot * dt, d_dimer / 2)
+end
+
+# The vector of length r along `v` after rotational diffusion by `x` = D_rot * dt: a random walk on the sphere
+# in equal steps of at most 0.01, so that the direction's mean cosine decays as exp(-2x) to within a relative
+# 0.4% of the exponent at any `x`. One step is a normal displacement in the plane perpendicular to the
+# direction, and the direction turns by its length along the great circle, so every direction turns alike and
+# none is preferred in the long run. Beyond x = 5 the start is forgotten (exp(-10)), and the direction is drawn
+# uniformly. Internal.
+function _turn(v::NTuple{3,Float64}, x::Float64, r::Float64)
+    if x > 5
+        return r .* _dir((randn(), randn(), randn()))
+    end
+    n = max(1, ceil(Int, x / 0.01))
+    σ = sqrt(2 * x / n)
+    h = _half_bond(v, r)
+    for _ in 1:n
+        a, b = σ * randn(), σ * randn()
+        α = hypot(a, b)
+        α == 0 && continue   # no rotation leaves `_half_bond`'s value as it is
+        ϕ, θ = _angles(h)
+        u = (sin(θ) * cos(ϕ), sin(θ) * sin(ϕ), cos(θ))
+        # along increasing ϕ, then θ
+        w = (-a * sin(ϕ) + b * cos(θ) * cos(ϕ), a * cos(ϕ) + b * cos(θ) * sin(ϕ), -b * sin(θ))
+        h = r .* (cos(α) .* u .+ (sin(α) / α) .* w)
+    end
+    return h
 end
 
 # Rigid-pair placement (docs/src/diffusion/rules.md, A bound pair and the box), shared by pair formation and
@@ -492,8 +507,7 @@ function _place_pair(e1::E, e2::E, anchor::Union{Nothing,Int}, v::NTuple{N,Float
     fits(q1) && fits(q2) && return _put(d1, q1, box), _put(d2, q2, box)
     ok, r1, r2 = _place_centered(c, _axis(p1, p2), params.d_dimer, box, T)
     ok && return _at(d1, r1), _at(d2, r2)
-    refl(x) = x < 0 ? -x : x > box ? 2box - x : x
-    return _put(d1, map(refl, q1), box), _put(d2, map(refl, q2), box)
+    return _put(d1, map(x -> _reflect(x, box), q1), box), _put(d2, map(x -> _reflect(x, box), q2), box)
 end
 
 # A mobile pair after a bound step, from its Float64 center `c` and half-bond `h` (`_bound_step`), with the

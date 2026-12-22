@@ -67,7 +67,7 @@ Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
   the box, both partners move to `d_dimer/2` either side of their midpoint, shifted inward just enough
   to fit, and while bound the pair's center folds off the walls moved in by each end's half-extent as
   often as it crosses them, so both partners stay inside at `d_dimer` apart (when `box_size < d_dimer`
-  each partner is reflected on its own, as in 0.7.1). Under periodic boundaries, the default, a bound
+  each partner is reflected on its own, as often as it crosses a wall). Under periodic boundaries, the default, a bound
   pair moves from its partner's minimum image, so a pair straddling the boundary moves by one step, and a
   pair forms from its partner's minimum image too (across the edge as anywhere else), with each partner
   wrapped into the box on the formation step.

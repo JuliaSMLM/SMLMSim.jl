@@ -174,7 +174,7 @@ In a reflecting box a mobile pair (either setting) is a rigid body: when an end 
 formation, both partners move to `d_dimer/2` either side of their midpoint, shifted inward just enough
 to fit, and while bound the pair's center folds off the walls moved in by each end's half-extent as
 often as it crosses them, so both partners stay inside the box at `d_dimer` apart. When
-`box_size < d_dimer` each partner is reflected on its own, as in 0.7.1. Under periodic boundaries (the
+`box_size < d_dimer` each partner is reflected on its own, as often as it crosses a wall. Under periodic boundaries (the
 default) a bound pair moves from its partner's minimum image, so a pair straddling the boundary moves by
 one step, and a pair forms from its partner's minimum image too (two monomers within `r_react` across the edge form a pair, which 0.7.1 never did), with each partner wrapped into the box on the formation step. Under the default `:fixed`, forming a pair places both partners `d_dimer` apart about their
 midpoint and a bound pair moves with `diff_dimer` and rotates with `diff_dimer_rot`, even when a member

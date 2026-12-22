@@ -213,8 +213,10 @@ integer multiple of `dt` (rounded to the nearest step count), `camera_exposure` 
 frame period (capped at the frame period), `t_max` under one frame period (one frame is
 simulated), Vector `starting_conditions` with repeated track_id (latest record per track), a
 `DiffusionState` whose molecules' populations this `monomer_mobility` no longer has (each
-keeps its D and class), dimers without a matching partner (converted to monomers), and a
-passed camera that reaches outside the box (its pixels outside the box stay empty).
+keeps its D and class), dimers without a matching partner (converted to monomers), a vector
+or SMLD start whose molecules are not `ndims`-dimensional (they keep their dimension) or lie
+outside the box (they stay there until a step moves them in), `override_count` with
+`starting_conditions` (ignored), and a passed camera that reaches outside the box (its pixels outside the box stay empty).
 
 # Returns
 - `Tuple{BasicSMLD, SimInfo}`: (smld, info)
@@ -444,9 +446,10 @@ smld, info = simulate(params; starting_conditions=diffusing_emitters)
 function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, photons::Float64=1000.0, state::Symbol=:monomer)
     diffusing_emitters = Vector{Union{DiffusingEmitter2D{Float64}, DiffusingEmitter3D{Float64}}}()
     has_id(e) = e isa Union{Emitter2DFit, Emitter3DFit}
-    largest_id = maximum(e -> has_id(e) ? e.track_id : 0, emitters; init=0)
+    last_id = maximum(e -> has_id(e) ? e.track_id : 0, emitters; init=0)
     
-    for (i, e) in enumerate(emitters)
+    for e in emitters
+        track_id = has_id(e) ? e.track_id : (last_id = Base.Checked.checked_add(last_id, 1))
         if isa(e, Emitter2D) || isa(e, Emitter2DFit)
             # Create a new diffusing emitter from the static one
             diffusing_e = DiffusingEmitter2D{Float64}(
@@ -454,8 +457,8 @@ function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, phot
                 photons,            # Photons
                 0.0,                # Initial timestamp
                 1,                  # Initial frame
-                has_id(e) ? e.dataset : 1,                 # Dataset
-                has_id(e) ? e.track_id : largest_id + i,   # ID
+                has_id(e) ? e.dataset : 1,   # Dataset
+                track_id,           # ID
                 state,              # Initial state
                 nothing             # No partner initially
             )
@@ -467,8 +470,8 @@ function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, phot
                 photons,            # Photons
                 0.0,                # Initial timestamp
                 1,                  # Initial frame
-                has_id(e) ? e.dataset : 1,                 # Dataset
-                has_id(e) ? e.track_id : largest_id + i,   # ID
+                has_id(e) ? e.dataset : 1,   # Dataset
+                track_id,           # ID
                 state,              # Initial state
                 nothing             # No partner initially
             )

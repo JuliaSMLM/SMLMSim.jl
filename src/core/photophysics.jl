@@ -184,8 +184,8 @@ container element types and mixed numeric precisions within one dimension are su
 output fits use Float64 coordinates. Mixed 2D and 3D inputs throw `ArgumentError`.
 Position uncertainties are initialized to 0 and can be set using the
 apply_noise() function. For models with photobleaching (absorbing states),
-use `state1=1` instead of `:equilibrium` since absorbing states have no
-true equilibrium.
+use `state1=1` instead of `:equilibrium`: at equilibrium every molecule is in
+the absorbing state, so none emits (with a warning).
 """
 function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Real;
                       ndatasets::Int=1, minphotons=50.0, state1::Union{Int, Symbol}=:equilibrium,
@@ -254,11 +254,7 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
     # Precompute equilibrium distribution if needed (do once, not per emitter)
     initial_state_dist = if state1 == :equilibrium
         q = f.q
-        any(i -> iszero(q[i, i]) && any(!iszero, @view q[:, i]), 2:size(q, 1)) && @warn string(
-            "state1 = :equilibrium with a dark state that is never left (photobleaching): at ",
-            "equilibrium every molecule is in it, so none emits; pass state1 = 1 to start in ",
-            "the fluorescent state, and burn_in for illumination before the recording") maxlog=1
-        if size(q, 1) == 2  # Common 2-state case (on/off)
+        dist = if size(q, 1) == 2  # Common 2-state case (on/off)
             # For 2-state case with negative diagonals
             k_on = q[2, 1]      # off->on rate
             k_off = q[1, 2]     # on->off rate
@@ -274,6 +270,11 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
             # For n-state case, use general algorithm
             compute_equilibrium_distribution(q)
         end
+        dist[1] > 1e-12 || @warn string(
+            "state1 = :equilibrium: at this model's equilibrium no molecule is in the fluorescent ",
+            "state (a photobleached state is never left), so none emits; pass state1 = 1 to start ",
+            "in the fluorescent state, and burn_in for illumination before the recording") maxlog=1
+        dist
     else
         nothing  # Not needed for explicit state
     end

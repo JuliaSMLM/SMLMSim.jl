@@ -14,7 +14,7 @@ Returns new coordinate values and uncertainty values.
 For 2D emitters, σ is a scalar.
 For 3D emitters, σ is a 3-element vector.
 """
-function add_coordinate_noise(emitter::Emitter2DFit, σ::AbstractFloat)
+function add_coordinate_noise(emitter::Emitter2DFit{T}, σ::AbstractFloat) where {T}
     # Calculate uncertainties based on photon count
     σ_scaled = σ / sqrt(emitter.photons)
     
@@ -23,11 +23,10 @@ function add_coordinate_noise(emitter::Emitter2DFit, σ::AbstractFloat)
     y_noisy = emitter.y + randn() * σ_scaled
     
     # in the emitter's number type
-    T = typeof(emitter.x)
-    return T.((x_noisy, y_noisy)), T.((σ_scaled, σ_scaled))
+    return convert.(T, (x_noisy, y_noisy)), convert.(T, (σ_scaled, σ_scaled))
 end
 
-function add_coordinate_noise(emitter::Emitter3DFit, σ::Vector{<:AbstractFloat})
+function add_coordinate_noise(emitter::Emitter3DFit{T}, σ::Vector{<:AbstractFloat}) where {T}
     # Calculate uncertainties based on photon count
     σ_scaled = σ ./ sqrt(emitter.photons)
     
@@ -37,8 +36,7 @@ function add_coordinate_noise(emitter::Emitter3DFit, σ::Vector{<:AbstractFloat}
     z_noisy = emitter.z + randn() * σ_scaled[3]
     
     # in the emitter's number type
-    T = typeof(emitter.x)
-    return T.((x_noisy, y_noisy, z_noisy)), T.((σ_scaled[1], σ_scaled[2], σ_scaled[3]))
+    return convert.(T, (x_noisy, y_noisy, z_noisy)), convert.(T, (σ_scaled[1], σ_scaled[2], σ_scaled[3]))
 end
 
 """

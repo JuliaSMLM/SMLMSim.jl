@@ -102,14 +102,13 @@ function CTMC(q::AbstractMatrix{<:Real}, simulation_time::Real, state1::Integer)
                  Int(state1))
 end
 
-# Whether each row of a rate matrix sums to zero, to within the rounding of its largest rate in the
-# matrix's own number type (and at least 1e-10). Internal.
+# Whether each row of a rate matrix sums to zero, to within the rounding of its entries: one unit in the
+# last place of each, in the entry's own number type (none for integers and rationals), and at least 1e-10.
+# Internal.
 function _rows_sum_to_zero(q::AbstractMatrix{<:Real})
-    T = eltype(q)
-    ε = Float64(eps(isconcretetype(T) && T <: AbstractFloat ? T : Float64))
-    return all(eachrow(q)) do r
-        abs(sum(r)) <= max(1e-10, 2 * length(r) * ε * maximum(abs, r))
-    end
+    wide(x) = convert(promote_type(Float64, typeof(float(x))), x)
+    ulp(x) = x isa AbstractFloat ? Float64(eps(x)) : 0.0
+    return all(r -> abs(sum(wide, r)) <= max(1e-10, sum(ulp, r)), eachrow(q))
 end
 
 # The simulation, in one floating point type

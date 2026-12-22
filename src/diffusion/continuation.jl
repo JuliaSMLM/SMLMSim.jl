@@ -170,7 +170,7 @@ function _start(smld::SMLD, params::DiffusionSMLMConfig, γ, rate_source)
     isempty(es) && error("Starting conditions contain no emitters")
     eltype(es) <: AbstractDiffusingEmitter ||
         error("Starting conditions must contain diffusing emitters")
-    _warn_start_fit(es, params)
+    _check_start_fit(es, params)
     md = start_smld.metadata
     γ_restamp, rate_source = γ !== nothing ? (Float64(γ), rate_source) : _saved_rate(md, es)
     emitters = γ_restamp === nothing ? es :
@@ -198,7 +198,7 @@ function _start(es::AbstractVector{<:AbstractDiffusingEmitter},
         "Vector starting_conditions get fresh monomer_mobility draws; pass ",
         "info.end_state of a run to keep each molecule's D") maxlog=1
     isempty(es) && error("Starting conditions contain no emitters")
-    _warn_start_fit(es, params)
+    _check_start_fit(es, params)
     γ_restamp = γ === nothing ? nothing : Float64(γ)
     emitters = γ_restamp === nothing ? es :
                [restamp(e; photons=γ_restamp * params.dt) for e in es]
@@ -206,17 +206,21 @@ function _start(es::AbstractVector{<:AbstractDiffusingEmitter},
             γ_restamp=γ_restamp, rate_source=γ === nothing ? "photons" : rate_source)
 end
 
-# Warns when molecules given as a vector or an SMLD do not fit the config: another dimension than
-# `ndims`, or a place outside the box. (A `DiffusionState` that does not fit is an error.) Internal.
-function _warn_start_fit(es, params::DiffusionSMLMConfig)
-    i = findfirst(e -> length(_coords(e)) != params.ndims, es)
-    i === nothing || @warn string(
-        "starting_conditions: the molecules are $(length(_coords(es[i])))-dimensional and ",
-        "this config has ndims = $(params.ndims); the run keeps the molecules' dimension") maxlog=1
+# Molecules given as a vector or an SMLD against the config: a warning when their dimension is not `ndims` or
+# some lie outside the box, an error when they are of two dimensions, which no step can move together. (A
+# `DiffusionState` that does not fit is an error.) Internal.
+function _check_start_fit(es, params::DiffusionSMLMConfig)
+    nd = length(_coords(first(es)))
+    all(e -> length(_coords(e)) == nd, es) ||
+        throw(ArgumentError("starting_conditions: the molecules are partly 2D and partly 3D"))
+    nd == params.ndims || @warn string(
+        "starting_conditions: the molecules are $nd-dimensional and this config has ndims = ",
+        "$(params.ndims); the run keeps the molecules' dimension") maxlog=1
     n = count(e -> any(c -> !(0 <= c <= params.box_size), _coords(e)), es)
     n == 0 || @warn string(
         "starting_conditions: $n of $(length(es)) molecules start outside this config's box, ",
-        "[0, $(params.box_size)] μm; the first step's boundary rule moves them into it") maxlog=1
+        "[0, $(params.box_size)] μm; they are recorded there until a step moves them into the ",
+        "box, and a pair held by an immobile partner stays outside") maxlog=1
     return nothing
 end
 
