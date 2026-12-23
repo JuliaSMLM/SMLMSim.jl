@@ -55,7 +55,8 @@ and localization uncertainty.
       least `params.minphotons` photons
     - info: SimInfo containing smld_true, smld_model, timing, and counts. `info.smld_model` holds every molecule in
       every frame it gives light in, at its true position, however dim: make images from it. Its records with
-      at least `minphotons` photons are those of the noisy data, in the same order. Through 0.7.3 it
+      at least `minphotons` photons are those of the noisy data, in the same order:
+      `filter(e -> e.photons >= params.minphotons * (1 - 1e-9), info.smld_model.emitters)` gives the true positions of the localizations. Through 0.7.3 it
       held only those, so the light of dim frames was missing from images.
 
 # Example

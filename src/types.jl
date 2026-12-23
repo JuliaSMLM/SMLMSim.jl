@@ -96,7 +96,7 @@ Metadata from image generation functions.
 - `backend::Symbol`: Computation backend (`:cpu`)
 - `device_id::Int`: Device identifier (-1 for CPU)
 - `frames_generated::Int`: Number of frames generated
-- `n_photons_total::Float64`: Total photon count across all frames
+- `n_photons_total::Float64`: Photons of all the molecules in the frames, the light that misses the camera included
 - `output_size::Tuple{Int,Int,Int}`: Image dimensions (height, width, n_frames)
 
 # Example

@@ -140,7 +140,7 @@ end
     # the same from an SMLD: the deprecation of that start, then the warnings
     old = BasicSMLD([em2(5.0, 5.0; dataset=3), em2(35.0, 5.0; id=2)], IdealCamera(32, 32, 0.1), 1, 3)
     from_smld = @test_logs((:warn, r"output records .* deprecated"), (:warn, r"2-dimensional .* ndims = 3"),
-                           (:warn, r"1 of 2 molecules start outside"), min_level=quiet, run(old; ndims=3, r_react=0.0))
+                           (:warn, r"1 of 2 molecules start outside"), min_level=quiet, run(old; ndims=3))
     @test from_smld[1].n_datasets == 3
     mixed = AbstractDiffusingEmitter[em2(5.0, 5.0),
         DiffusingEmitter3D{Float64}(5.0, 5.0, 5.0, 1000.0, 0.0, 1, 1, 2, :monomer, nothing)]

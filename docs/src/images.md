@@ -60,18 +60,19 @@ Make images from `info.smld_model`, not from the first output, `smld_noisy`. `sm
 positions carry a new error in every frame, so a molecule that stands still would jump about in the images, and a fit
 of them would look less precise than it is. `gen_images` warns when it is given such data. `info.smld_model` also holds
 the frames in which a molecule gives less than `minphotons` photons. They are too dim to be localized, and a camera
-still sees their light. Through 0.7.3 they were missing from it.
+still sees their light. Through 0.7.3 they were missing from it. The true positions of the localizations alone are
+`filter(e -> e.photons >= params.minphotons * (1 - 1e-9), info.smld_model.emitters)`.
 
 ### Light from beyond the Camera
 
-A static run keeps only the molecules on its own camera. In an image on that camera the molecules inside lose light
+A static run from a pattern keeps only the molecules on its own camera. In an image on that camera the molecules inside lose light
 over the edge, and none comes in from outside, so the outermost pixels are too dark: with 0.1 μm pixels and a Gaussian
 PSF 0.13 μm wide, the outermost row has 0.65 of the brightness in the middle, the next one 0.87. To avoid this,
 simulate on a larger camera and render onto the one you want with the keyword `camera`:
 
 ```julia
 camera = IdealCamera(64, 64, 0.1)           # the image: 0 to 6.4 μm
-edges = collect(-1.0:0.1:7.4)               # the sample: 1 μm more on every side
+edges = collect(-1.0:0.1:7.4)               # the sample: 1 μm more on every side, the reach of this PSF
 _, info = simulate(params; pattern=pattern, molecule=molecule, camera=IdealCamera(edges, edges))
 images, img_info = gen_images(info.smld_model, psf; camera=camera)
 ```
@@ -280,7 +281,7 @@ The PSF support region controls how much of the PSF is calculated for each emitt
 # Define a small support region (faster but may truncate PSF wings)
 images, img_info = gen_images(info.smld_model, psf, support=3.0)  # 3.0 μm to each side of each emitter
 
-# Compute only one region of the image, the same for all emitters; the pixels outside it stay empty
+# Compute only one region of the image, the same for all emitters; no light of theirs falls outside it
 images, img_info = gen_images(info.smld_model, psf, support=(2.0, 6.0, 1.0, 4.0))  # (xmin, xmax, ymin, ymax) in μm
 
 # Use infinite support (most accurate but slowest)

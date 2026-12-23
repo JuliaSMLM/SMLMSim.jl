@@ -218,7 +218,8 @@ simulated), Vector `starting_conditions` with repeated track_id (latest record p
 keeps its D and class), dimers without a matching partner (converted to monomers), a vector
 or SMLD start whose molecules are not `ndims`-dimensional (they keep their dimension) or lie
 outside the box (they stay there until a step moves them in), `override_count` with
-`starting_conditions` (ignored), and a passed camera that reaches outside the box (its pixels outside the box stay empty).
+`starting_conditions` (ignored), and a passed camera that reaches outside the box (no molecule is ever in its pixels
+outside the box).
 
 # Returns
 - `Tuple{BasicSMLD, SimInfo}`: (smld, info)
@@ -365,7 +366,7 @@ function simulate(params::DiffusionSMLMConfig;
                      "keep a γ rate) for fresh draws")
     end
 
-    _warn_binding_step(params, [get(track_D, e.track_id, params.diff_monomer) for e in emitters])
+    _warn_binding_step(params, emitters, id -> get(track_D, id, params.diff_monomer))
 
     # Store camera-frame emitters
     camera_emitters = Vector{eltype(emitters)}()

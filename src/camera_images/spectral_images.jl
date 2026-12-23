@@ -159,7 +159,7 @@ function _spectral_cube(psf, samples::Tuple, edges::Vector{Float64}, min_fractio
     start_time = time_ns()
 
     smlds = map(first, samples)
-    foreach(_warn_noisy_positions, smlds)
+    _warn_noisy_positions(smlds)
     if camera === nothing
         grid = first(smlds).camera
         all(s -> s.camera.pixel_edges_x == grid.pixel_edges_x &&

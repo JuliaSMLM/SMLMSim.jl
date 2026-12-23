@@ -94,17 +94,24 @@ standard error is at most 0.03):
 | 2D: rate / theory | 0.93 | 0.85 | 0.68 | 0.36 | 0.12 | 0.05 |
 | 3D: rate / theory | 0.83 | 0.68 | 0.41 | 0.14 | 0.04 | 0.02 |
 
-`simulate` warns when the step of the two fastest molecules is more than half of `r_react` in 2D or a quarter in
-3D, and names the `dt` that meets it. The fraction of molecules bound at equilibrium follows the same rate, so
-it is too low by a similar factor while few molecules are bound. Through 0.7.3 the defaults were `dt` = 0.01 s and
-`r_react` = 0.01 μm, a step of 6.3 times `r_react`, and pairs formed at about 0.08 of the rate of
-diffusion theory without a warning. They are now `dt` = 0.001 s and `r_react` = 0.04 μm, a step of half
-of `r_react`. A finer step gives more records: `camera_exposure/dt` for each molecule in each frame.
+The numbers hold for this box; in a larger one the same step loses a little less in 2D. `simulate` warns when the step of
+the two fastest molecules is more than half of `r_react` in 2D or a quarter in 3D, and names the `dt` that meets
+it.
+
+The partners of a pair that just broke start `d_dimer` apart, close to each other, and a missed encounter costs them more.
+At the default settings, in the same box, they take 0.46 s on average to pair again, and theory says 0.18 s. With the
+default `k_off` of 0.2 s⁻¹ two such molecules are then bound 0.92 of the time instead of 0.97. For pairs that break
+faster the difference is larger, and no warning is given: shorten `dt` until the fraction bound stops changing.
+
+Through 0.7.3 the defaults were `dt` = 0.01 s and `r_react` = 0.01 μm, a step of 6.3 times `r_react`: molecules met at
+0.08 of the rate of theory, and the two were bound 0.14 of the time instead of 0.80. They are now `dt` =
+0.001 s and `r_react` = 0.04 μm, a step of half of `r_react`. In 3D, `ndims = 3` with these defaults still warns; use
+`dt` = 0.00025 s. A finer step gives more records: `camera_exposure/dt` for each molecule in each frame.
 
 Keep `d_dimer` larger than `r_react`. The partners of a broken pair start again `d_dimer` apart, or at
-`r_react` when that is larger. Starting at `r_react` itself they are captured again within a step or two, more often
-the shorter the step, and the fraction bound does not settle to a value as `dt` gets smaller. `simulate` warns
-about this too. For molecules that never pair, set `r_react = 0`.
+`r_react` when that is larger. Starting at `r_react` itself about half of them are captured again in the first few steps,
+however short the step, so the shorter `dt`, the closer the fraction bound comes to 1, whatever `k_off` is. `simulate`
+warns about this too. For molecules that never pair, set `r_react = 0`; pairs given at the start stay until they break.
 
 ## Simulation Parameters
 

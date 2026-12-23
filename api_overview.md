@@ -104,7 +104,7 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
 end
 ```
 
-Two monomers pair only if a step ends with them within `r_react`, so a long step makes pairs form too rarely. `simulate` warns when one step of a pair's separation, `sqrt(2*(D1 + D2)*dt)` on each axis, is more than half of `r_react` in 2D or a quarter in 3D (pairs then form at about 0.85 of the rate of diffusion theory), and when `d_dimer <= r_react`, where the fraction bound depends on `dt` however short it is.
+Two monomers pair only if a step ends with them within `r_react`, so a long step makes pairs form too rarely. `simulate` warns when one step of a pair's separation, `sqrt(2*(D1 + D2)*dt)` on each axis, is more than half of `r_react` in 2D or a quarter in 3D (molecules in a box 1 μm wide then meet at about 0.85 of the rate of diffusion theory; partners of a broken pair lose more), and when `d_dimer <= r_react`, where the fraction bound depends on `dt` however short it is.
 
 camera_exposure and 1/camera_framerate should be integer multiples of dt (otherwise `simulate` rounds to the nearest step count and warns). The `γ` passed to `simulate` is the emission rate in photons/s; each of the n_sub = camera_exposure/dt records in a frame carries γ·dt. The deprecated `photons` keyword (removed in 0.8.0) is photons per record, equal to `γ = photons/dt`; without either, records carry 1000 photons.
 
@@ -561,7 +561,7 @@ smld_model = kinetic_model(
     nframes,       # Number of frames
     framerate;     # Frames per second
     ndatasets=1,   # Number of independent datasets
-    minphotons=50.0, # Minimum photons for detection
+    minphotons=50.0, # A frame with fewer photons gives no record; use 0 to make images from the result
     state1=:equilibrium  # Initial state sampling
 )
 

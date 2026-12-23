@@ -127,8 +127,8 @@ params = DiffusionSMLMConfig(
     camera_exposure = 0.1    # s (100ms exposure time)
 )
 
-# Run simulation
-smld, info = simulate(params)
+# Run simulation: 1e4 photons/s, so 1000 per molecule in each frame, whatever dt is
+smld, info = simulate(params; γ=1e4)
 
 # The camera is the simulation's own (smld.camera): the fewest 100nm pixels that cover the box
 
@@ -249,8 +249,8 @@ params = DiffusionSMLMConfig(
     camera_exposure = 0.1     # s
 )
 
-# Run simulation
-smld, info = simulate(params)
+# Run simulation: 1e4 photons/s, so 1000 per molecule in each frame, whatever dt is
+smld, info = simulate(params; γ=1e4)
 
 # The camera is the simulation's own (smld.camera): the fewest 100nm pixels that cover the box
 

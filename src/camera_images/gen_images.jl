@@ -14,9 +14,10 @@ Generate camera images from SMLD data using the specified PSF model.
 
 # Keyword arguments
 - `camera::Union{Nothing,AbstractCamera}=nothing`: Camera to render onto (default: `smld.camera`). Emitters outside
-  the camera add the part of their light that falls on it. A static run keeps only the molecules on its own camera,
-  so an image on that camera misses the light from beyond it, and its outermost pixels are too dark: simulate on
-  a camera about 1 μm larger on every side, and render onto the smaller one with this keyword.
+  the camera add the part of their light that falls on it. A static run from a pattern keeps only the molecules on
+  its own camera, so an image on that camera misses the light from beyond it, and its outermost pixels are too dark: simulate on
+  a camera larger by the reach of the PSF on every side (1 μm holds 96% of the light of an Airy PSF of NA 1.4 at
+  0.67 μm), and render onto the smaller one with this keyword.
 - `dataset::Int=1`: Dataset number to render; photon totals include only this dataset and the selected frames.
   Through 0.7.3 this keyword was ignored and every dataset was rendered together.
 - `frames=nothing`: Specific frames to generate (default: all frames in smld.n_frames)
@@ -24,7 +25,7 @@ Generate camera images from SMLD data using the specified PSF model.
   - `Inf` (default): Calculate PSF over the entire image (most accurate but slowest)
   - `Real`: Square region of this half-width (in microns) around each emitter
   - `Tuple{<:Real,<:Real,<:Real,<:Real}`: One region of the image for all emitters, as its corners
-    (xmin, xmax, ymin, ymax) in microns on the camera; pixels outside it stay empty
+    (xmin, xmax, ymin, ymax) in microns on the camera; pixels outside it get no light from molecules
 - `sampling::Union{Nothing,Int}=nothing`: Points per pixel axis for the integration of the PSF over a pixel;
   `nothing` leaves the choice to MicroscopePSFs
 - `threaded::Bool=true`: Enable multithreading for faster computation
@@ -70,7 +71,7 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
         frames = 1:smld.n_frames
     end
 
-    _warn_noisy_positions(smld)
+    _warn_noisy_positions((smld,))
 
     # The camera to render onto
     camera === nothing && (camera = smld.camera)
@@ -191,9 +192,9 @@ _sampling(n::Int) = (; sampling=n)
 
 # Images need the positions the light came from. The first output of a static run has
 # localization error added to them, a new error in every frame.
-function _warn_noisy_positions(smld)
-    hasproperty(smld, :metadata) &&
-        get(smld.metadata, "simulation_type", nothing) == "noisy_model" &&
+function _warn_noisy_positions(smlds)
+    noisy(s) = hasproperty(s, :metadata) && isequal(get(s.metadata, "simulation_type", nothing), "noisy_model")
+    any(noisy, smlds) &&
         @warn string("the positions of this data set carry localization error (apply_noise added it, as static ",
                      "simulate does for its first output), so a molecule in the images jumps from frame to ",
                      "frame; make images from info.smld_model, which holds the same molecules at their true ",
