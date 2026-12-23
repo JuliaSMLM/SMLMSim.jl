@@ -104,7 +104,7 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
 end
 ```
 
-Two monomers pair when their paths come within `r_react`, at any time within a step, so `dt` does not decide how often they pair (through 0.7.3 it did: at the defaults molecules met at 0.08 of the rate of diffusion theory). `simulate` warns when `d_dimer <= r_react` with `k_bind = Inf`, where pairs hardly ever come apart.
+Two monomers pair when their paths come within `r_react`, at any time within a step, so `dt` does not decide how often they pair (through 0.7.3 it did: at the defaults molecules met at 0.08 of the rate of diffusion theory). `simulate` warns when `d_dimer <= r_react` with `k_bind = Inf`, where pairs hardly ever come apart. It also warns when `r_react` is above 0 and below 0.001 μm: molecules still pair, and only `r_react = 0` means never.
 
 With a finite `k_bind`, two monomers within `r_react` pair at that rate and the partners of a broken pair start along the bond, at a random distance within `r_react` (detailed balance). The fraction bound then follows from `K = k_bind * A / k_off`, `A` the area or volume within `r_react`: `K/(K + S)` for two molecules in a box of area `S`, whatever the diffusion coefficients, `d_dimer` and `dt`.
 

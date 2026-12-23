@@ -15,7 +15,8 @@ Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
   again within the same step. A lifetime shorter than a millionth of a step is lengthened to that
 - `r_react::Float64`: reaction radius (μm). Two monomers pair as soon as their paths come this close, at any time within
   a step, or, with `k_bind`, at that rate while they are this close; across a periodic edge as anywhere else.
-  0: molecules never pair, and pairs given at the start stay until they break
+  0: molecules never pair, and pairs given at the start stay until they break. A tiny radius does not mean never: in 2D
+  the rate of meeting falls only with its logarithm. `simulate` warns below 0.001 μm
 - `k_bind::Float64`: rate at which two monomers within `r_react` pair (s⁻¹). `Inf`, the default: at the first touch, so
   the fraction bound at equilibrium depends on the diffusion coefficients and `d_dimer` as well as on `r_react` and
   `k_off`. A finite rate gives detailed balance: the partners of a broken pair start along the bond, as far apart as two
@@ -255,10 +256,15 @@ function substeps_per_frame(params::DiffusionSMLMConfig)
     return n_sub, steps_per_frame
 end
 
-# Warn when the partners of a broken pair touch again at once. `emitters` are the molecules a run starts from and
-# `D_of(id)` gives each one's monomer diffusion coefficient: two that stand still do not touch again. Internal.
+# Warn about a radius that looks like a way to say "never", and when the partners of a broken pair touch again at once.
+# `emitters` are the molecules a run starts from and `D_of(id)` gives each one's monomer diffusion coefficient: two that
+# stand still do not meet. Internal.
 function _warn_pairing(params::DiffusionSMLMConfig, emitters, D_of)
     (length(emitters) > 1 && params.r_react > 0 && any(e -> D_of(e.track_id) > 0, emitters)) || return nothing
+    if params.r_react < 0.001
+        @warn string("r_react=$(params.r_react) μm is smaller than any molecule (1 nm), and molecules still pair: they pair ",
+                     "where their paths meet, however small r_react is; set r_react = 0 for molecules that never pair")
+    end
     if isinf(params.k_bind) && params.k_off > 0 && params.d_dimer <= params.r_react
         @warn string("d_dimer=$(params.d_dimer) μm is not larger than r_react=$(params.r_react) μm: the partners of a ",
                      "broken pair start at r_react and touch again at once, so pairs hardly ever come apart, whatever ",

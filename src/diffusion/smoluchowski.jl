@@ -205,7 +205,8 @@ have both frame number and timestamp information, and a SimInfo.
   and will throw in 0.8.0. Through 0.7.3 additional keywords were ignored silently.
 
 # Warnings
-Each warns once in every run it applies to, and the run goes on by the stated rule: a `d_dimer`
+Each warns once in every run it applies to, and the run goes on by the stated rule: an `r_react`
+above 0 and below 0.001 μm, at which molecules still pair, a `d_dimer`
 not larger than `r_react` with `k_bind = Inf`, so that pairs hardly ever come apart (see [`DiffusionSMLMConfig`](@ref)), `camera_exposure` or the frame period not an
 integer multiple of `dt` (rounded to the nearest step count), `camera_exposure` longer than the
 frame period (capped at the frame period), `t_max` under one frame period (one frame is

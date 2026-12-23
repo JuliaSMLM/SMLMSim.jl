@@ -377,7 +377,7 @@ end
                   DiffusingEmitter2D{Float64}(1.5, 1.0, 100.0, 0.0, 1, 1, 3, :dimer, 4),
                   DiffusingEmitter2D{Float64}(1.53, 1.0, 100.0, 0.0, 1, 1, 4, :monomer, nothing)]
         smldo = @test_logs (:warn, r"without a matching dimer partner") match_mode=:any simulate(
-            static_params(dt=1.25e-3, k_off=0.0, r_react=1e-6, t_max=0.02);
+            static_params(dt=1.25e-3, k_off=0.0, r_react=0.0, t_max=0.02);
             starting_conditions=orphan, camera=cam32)[1]
         @test all(nrec(smldo, f) == 3 * 8 for f in 1:smldo.n_frames)
         @test all(e -> e.state == :monomer && e.partner_id === nothing, smldo.emitters)
@@ -657,7 +657,7 @@ end
         mix = [(0.85, 0.0), (0.05, 0.08), (0.10, 0.38)]
         Random.seed!(7)
         p = DiffusionSMLMConfig(density=2000 / 400.0, box_size=20.0, diff_monomer=0.1, diff_dimer=0.0,
-            r_react=1e-6, dt=0.01, t_max=0.02, camera_framerate=50.0, camera_exposure=0.02,
+            r_react=0.0, dt=0.01, t_max=0.02, camera_framerate=50.0, camera_exposure=0.02,
             monomer_mobility=mix)
         smld, _ = simulate(p; override_count=2000, γ=500.0, camera=IdealCamera(1:200, 1:200, 0.1))
         Ds = collect(values(smld.metadata["monomer_D"]))
@@ -1028,7 +1028,7 @@ end
         selfd = [DiffusingEmitter2D{Float64}(1.0, 1.0, 100.0, 0.0, 1, 1, 1, :dimer, 1),
                  DiffusingEmitter2D{Float64}(1.5, 1.0, 100.0, 0.0, 1, 1, 2, :monomer, nothing)]
         ss = @test_logs (:warn, r"without a matching dimer partner") match_mode=:any simulate(
-            static_params(dt=1.25e-3, k_off=0.0, r_react=1e-6, t_max=0.02);
+            static_params(dt=1.25e-3, k_off=0.0, r_react=0.0, t_max=0.02);
             starting_conditions=selfd, camera=cam32)[1]
         @test all(e -> e.state == :monomer && e.partner_id === nothing, ss.emitters)
         @test all(nrec(ss, f) == 2 * 8 for f in 1:ss.n_frames)
@@ -1700,7 +1700,7 @@ end
         @test hx.metadata["rate_source"] == "γ"
 
         # B1. a run without a mixture stores no per-track D, so a changed diff_monomer applies at every hop
-        pm(D) = static_params(dt=1.25e-3, t_max=0.05, diff_monomer=D, r_react=1e-6)
+        pm(D) = static_params(dt=1.25e-3, t_max=0.05, diff_monomer=D, r_react=0.0)
         Random.seed!(43)
         r1, _ = simulate(pm(0.5); override_count=3, camera=cam32)
         r2, _ = simulate(pm(0.5); starting_conditions=r1, camera=cam32)
@@ -1878,7 +1878,7 @@ end
         sb, _ = simulate(cfg(); γ=1e4, override_count=4, camera=cam32)
         Random.seed!(62)
         sl, _ = simulate(static_params(dt=0.005, t_max=0.03, box_size=5.0, diff_monomer=0.3, monomer_mobility=[(0.5, 0.0), (0.5, 0.2)],
-                                       r_react=1e-6); γ=1e4, override_count=4, camera=cam32)
+                                       r_react=0.0); γ=1e4, override_count=4, camera=cam32)
         for C in (SMLMSim.SMLMData.cat_smld([sb, sl]), SMLMSim.SMLMData.merge_smld([sb, sl]))
             x = @test_logs((:warn, r"extract_end_state is deprecated"),
                            (:warn, r"provenance unknown"), extract_end_state(C))

@@ -135,7 +135,10 @@ Walls (`boundary = "reflecting"`) change the fraction bound a little: a molecule
 bond cannot reach through it. In a box 1 μm wide with `r_react` = 0.04 μm the first makes 0.491 of 0.500, and a bond of
 0.05 μm makes that 0.485 to 0.489. Neither changes with `dt`, and both shrink as the box grows.
 
-For molecules that never pair, set `r_react = 0`; pairs given at the start stay until they break.
+For molecules that never pair, set `r_react = 0`; pairs given at the start stay until they break. A tiny radius is not a way
+to say never. Through 0.7.3 it worked as one, because the meetings were missed, but in 2D the rate at which molecules meet falls
+only with the logarithm of the radius: at 0.1 nm it is still about half of that at 10 nm in a box 10 μm wide. `simulate` warns
+when `r_react` is above 0 and below 1 nm.
 
 ## Simulation Parameters
 

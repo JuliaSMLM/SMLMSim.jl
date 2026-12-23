@@ -258,6 +258,12 @@ end
     small(; kw...) = DiffusionSMLMConfig(; box_size=2.0, t_max=0.1, camera_exposure=0.01, camera_framerate=100.0, kw...)
     @test_logs min_level=QUIET simulate(DiffusionSMLMConfig(density=0.1))    # the defaults
     @test_logs min_level=QUIET simulate(DiffusionSMLMConfig(box_size=1.0, dt=1.0, t_max=2.0, camera_framerate=1.0, camera_exposure=1.0); override_count=2)
+    # a tiny radius does not mean never; 0 does, and so does nobody moving
+    tiny = (:warn, r"r_react=0.0001 μm is smaller than any molecule.*set r_react = 0 for molecules that never pair")
+    @test_logs tiny min_level=QUIET simulate(small(r_react=1e-4))
+    @test_logs min_level=QUIET simulate(small(r_react=0.001))
+    @test_logs min_level=QUIET simulate(small(r_react=0.0))
+    @test_logs min_level=QUIET simulate(small(r_react=1e-4, diff_monomer=0.0))
     # partners set down at r_react touch again at once; with a binding rate they need not
     near = (:warn, r"d_dimer=0.04 μm is not larger than r_react=0.04 μm.*or set the binding rate k_bind")
     @test_logs near min_level=QUIET simulate(small(r_react=0.04, d_dimer=0.04))
