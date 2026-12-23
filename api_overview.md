@@ -91,8 +91,7 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
     k_off::Float64 = 0.2            # dimer dissociation rate (s⁻¹)
     r_react::Float64 = 0.01         # reaction radius (μm); 0: molecules never pair
     d_dimer::Float64 = 0.05         # monomer separation in dimer (μm)
-    dt::Float64 = 0.01              # physics step (s); decides how often molecules pair (see below), and sets
-                                    # the sub-steps per frame (motion blur)
+    dt::Float64 = 0.01              # physics step (s); sets the sub-steps per frame (motion blur)
     t_max::Float64 = 10.0           # total simulation time (s)
     ndims::Int = 2                  # number of dimensions (2 or 3)
     boundary::String = "periodic"   # boundary condition type ("periodic" or "reflecting")
@@ -101,10 +100,13 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
     monomer_mobility::Vector{Tuple{Float64,Float64}} = Tuple{Float64,Float64}[]  # optional (fraction, D) mixture
     pair_mobility::Symbol = :fixed  # bound pair diffusion: :fixed (diff_dimer for every pair) or :min
                                     # (min(D1, D2) × diff_dimer/diff_monomer; needs diff_monomer > 0)
+    k_bind::Float64 = Inf           # rate at which two monomers within r_react pair (s⁻¹); Inf: at the first touch
 end
 ```
 
-Two monomers pair only if a step ends with them within `r_react`, so a long step makes pairs form too rarely. `simulate` warns when one step of a pair's separation, `sqrt(2*(D1 + D2)*dt)` on each axis, is more than half of `r_react` in 2D or a quarter in 3D (molecules in a box 1 μm wide then meet at about 0.85 of the rate of diffusion theory; partners of a broken pair lose more), and when `d_dimer <= r_react`, where the fraction bound depends on `dt` however short it is. The defaults warn: molecules then meet at 0.08 of the rate of theory.
+Two monomers pair when their paths come within `r_react`, at any time within a step, so `dt` does not decide how often they pair (through 0.7.3 it did: at the defaults molecules met at 0.08 of the rate of diffusion theory). `simulate` warns when one step of a pair's separation, `sqrt(2*(D1 + D2)*dt)` on each axis, is more than an eighth of `box_size`, and when `d_dimer <= r_react` with `k_bind = Inf`, where pairs hardly ever come apart.
+
+With a finite `k_bind`, two monomers within `r_react` pair at that rate and the partners of a broken pair start at a random separation within `r_react` (detailed balance). The fraction bound then follows from `K = k_bind * A / k_off`, `A` the area or volume within `r_react`: `K/(K + S)` for two molecules in a box of area `S`, whatever the diffusion coefficients, `d_dimer` and `dt`.
 
 camera_exposure and 1/camera_framerate should be integer multiples of dt (otherwise `simulate` rounds to the nearest step count and warns). The `γ` passed to `simulate` is the emission rate in photons/s; each of the n_sub = camera_exposure/dt records in a frame carries γ·dt. The deprecated `photons` keyword (removed in 0.8.0) is photons per record, equal to `γ = photons/dt`; without either, records carry 1000 photons.
 
@@ -367,8 +369,6 @@ params_diff = DiffusionSMLMConfig(
     box_size = 15.0,      # 15μm box size
     diff_monomer = 0.2,   # 0.2 μm²/s diffusion coefficient
     k_off = 0.1,          # 0.1 s⁻¹ dissociation rate
-    r_react = 0.04,       # 40 nm reaction radius
-    dt = 0.0005,          # 0.5 ms step, half of r_react at this diffusion coefficient
     t_max = 5.0           # 5s simulation time
 )
 ```
@@ -475,10 +475,6 @@ an SMLD's camera.
 Extra keywords to diffusion `simulate` are ignored with a warning naming them. They are
 deprecated and will throw in 0.8.0; through 0.7.3 they were ignored silently. The emission
 rate keyword is `γ`, not `gamma`.
-
-If `k_off * dt > 1`, diffusion `simulate` warns, naming both values: every bound pair
-dissociates at the next step, so the mean lifetime is `dt` seconds rather than `1/k_off`.
-The simulation output is unchanged. Through 0.7.3 this probability saturation was silent.
 
 ```julia
 # Static SMLM simulation
@@ -732,8 +728,9 @@ of sub-steps and could exceed 1; with one record per molecule it returned half t
 
 `analyze_dimer_lifetime` returns the censored maximum-likelihood mean lifetime in seconds:
 `τ̂ = total bound time (unfinished intervals included) / number of observed breaks`.
-It assumes constant per-step dissociation with probability `k_off * dt`: geometric step
-counts approaching exponential lifetimes, with mean `1/k_off`.
+It is the lifetime of what the records show. Partners that break and meet again before the next record count as one
+unbroken interval, so where that happens the result is longer than `1/k_off`: 1.2 times at the default settings with a
+record in every step, 3.3 times with `r_react` = 0.04 μm.
 
 Each interval starts at its first `:dimer` record and ends at the first following `:monomer`
 record (one break), or at the track's last record if unfinished (no break). Durations use

@@ -41,11 +41,10 @@ end
 end
 
 @testset "a step longer than a reflecting box folds back into it" begin
-    fold(x) = ID.apply_boundary(em2(x, 0.5), 1.0, "reflecting").x
+    box = DiffusionSMLMConfig(box_size=1.0, boundary="reflecting")
+    fold(x) = ID._into_box((x, 0.5), box)[1]
     @test [fold(x) for x in (0.3, -0.3, 1.3, 2.3, -1.3, 3.4)] ≈ [0.3, 0.3, 0.7, 0.3, 0.7, 0.6]
-    e3 = DiffusingEmitter3D{Float32}(2.25f0, -1.25f0, 5.5f0, 1f3, 0f0, 1, 1, 1, :monomer, nothing)
-    f = ID.apply_boundary(e3, 1.0, "reflecting")
-    @test (f.x, f.y, f.z) == (0.25f0, 0.75f0, 0.5f0)
+    @test ID._into_box((2.25, -1.25, 5.5), box) == (0.25, 0.75, 0.5)
     # a pair too long for the box: each end folds on its own, at formation and while bound
     p = DiffusionSMLMConfig(box_size=1.0, d_dimer=3.5, r_react=0.01, boundary="reflecting")
     a, b = em2(0.499, 0.5), em2(0.501, 0.5; id=2)

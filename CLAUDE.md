@@ -77,6 +77,7 @@ SMLMSimParams → StaticSMLMConfig, DiffusionSMLMConfig
 | Static simulation | `src/static/simulation.jl`, `src/static/parameters.jl` |
 | Diffusion run and its settings | `src/diffusion/smoluchowski.jl`, `src/diffusion/config.jl` |
 | Diffusion physics step | `src/diffusion/step.jl` |
+| When two molecules pair | `src/diffusion/pairing.jl` |
 | Continuing a diffusion run | `src/diffusion/continuation.jl`, the shared checks in `simulate` (`src/diffusion/smoluchowski.jl`), `DiffusionState` in `src/diffusion/types.jl` |
 | Diffusion emitter types, dimer analysis | `src/diffusion/types.jl`, `src/diffusion/analysis.jl` |
 | Image generation | `src/camera_images/gen_images.jl`, `src/camera_images/noise.jl` |

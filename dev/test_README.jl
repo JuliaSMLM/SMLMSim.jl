@@ -37,7 +37,7 @@ diff_params = DiffusionSMLMConfig(
     box_size = 10.0,         # μm
     diff_monomer = 0.1,      # μm²/s
     k_off = 0.2,             # s⁻¹ dimer dissociation rate
-    dt = 0.001,              # s simulation timestep; it also decides how often molecules pair
+    dt = 0.01,               # s simulation timestep
     t_max = 10.0,            # s total simulation time
     camera_framerate = 10.0, # 10 fps (100ms per frame)
     camera_exposure = 0.1    # 100ms exposure integrates 100 timesteps per frame
@@ -97,7 +97,7 @@ images_scmos, _ = gen_images(info_scmos.smld_model, GaussianPSF(0.15); bg=10.0, 
 println("sCMOS static images: size $(size(images_scmos)).")
 
 # For diffusion simulations
-diff_scmos_params = DiffusionSMLMConfig(density=0.5, box_size=10.0, r_react=0.04, dt=0.001)
+diff_scmos_params = DiffusionSMLMConfig(density=0.5, box_size=10.0)
 smld_diff_scmos, _ = simulate(diff_scmos_params; camera=camera_scmos, override_count=10)
 println("sCMOS diffusion: $(length(smld_diff_scmos.emitters)) emitters across all frames.")
 

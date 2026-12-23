@@ -34,7 +34,7 @@ smld_noisy, info_static = simulate(params_static)
 # Access intermediate results: info_static.smld_true, info_static.smld_model
 
 # Example: Diffusion simulation
-params_diff = DiffusionSMLMConfig(density=0.5, diff_monomer=0.1, r_react=0.04, dt=0.001)
+params_diff = DiffusionSMLMConfig(density=0.5, diff_monomer=0.1)
 smld, info = simulate(params_diff)
 
 # Example: Generate images
