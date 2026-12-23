@@ -222,7 +222,7 @@ end
 end
 
 @testset "Should 2: diffusion warns about ignored keywords in each run" begin
-    params = DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2)
+    params = DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, r_react=0.0)
     Random.seed!(7)
     baseline, _ = @test_logs simulate(params)
     next_draw = rand()
@@ -328,7 +328,7 @@ end
         simulate(params)
         simulate(params)
     end
-    @test_logs simulate(DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2))
+    @test_logs simulate(DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, r_react=0.0))
     @test_logs simulate(DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, k_off=100.0, dt=0.01, r_react=0.0))
 end
 

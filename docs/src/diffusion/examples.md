@@ -182,6 +182,8 @@ params_stable = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.05,         # s⁻¹ (stable dimers)
+    r_react = 0.04,       # μm
+    dt = 0.001,           # s
     t_max = 20.0          # s
 )
 
@@ -190,6 +192,8 @@ params_unstable = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.5,          # s⁻¹ (unstable dimers)
+    r_react = 0.04,       # μm
+    dt = 0.001,           # s
     t_max = 20.0          # s
 )
 

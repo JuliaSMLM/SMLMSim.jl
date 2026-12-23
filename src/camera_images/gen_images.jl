@@ -17,7 +17,8 @@ Generate camera images from SMLD data using the specified PSF model.
   the camera add the part of their light that falls on it. A static run from a pattern keeps only the molecules on
   its own camera, so an image on that camera misses the light from beyond it, and its outermost pixels are too dark: simulate on
   a camera larger by the reach of the PSF on every side (1 μm holds 96% of the light of an Airy PSF of NA 1.4 at
-  0.67 μm), and render onto the smaller one with this keyword.
+  0.67 μm), and render onto the smaller one with this keyword. The data then hold molecules
+  that are not in the image; drop them before counting what an analysis of the image missed.
 - `dataset::Int=1`: Dataset number to render; photon totals include only this dataset and the selected frames.
   Through 0.7.3 this keyword was ignored and every dataset was rendered together.
 - `frames=nothing`: Specific frames to generate (default: all frames in smld.n_frames)

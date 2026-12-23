@@ -79,6 +79,14 @@ images, img_info = gen_images(info.smld_model, psf; camera=camera)
 
 `img_info.n_photons_total` counts the light of every molecule in the frames, that which misses the camera included.
 
+The localizations and `info.smld_model` then hold molecules that are not in the image. Drop them before counting what an
+analysis of the image missed:
+
+```julia
+on_image(e) = 0 <= e.x <= 6.4 && 0 <= e.y <= 6.4
+truth = filter(on_image, info.smld_model.emitters)
+```
+
 In a diffusion run the box is the sample, and a camera inside it is already lit from outside.
 
 ### Creating a Single Frame

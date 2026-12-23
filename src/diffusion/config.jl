@@ -38,7 +38,8 @@ Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
   the step also decides how often they pair. One step changes a pair's separation by `sqrt(2*(D1 + D2)*dt)` on
   each axis; when that is half of `r_react` in 2D, or a quarter in 3D, molecules in a box 1 μm wide meet
   about 15% less often than diffusion theory says, and longer steps lose more. The partners of a broken pair,
-  which start close together, lose more still (docs/src/diffusion/overview.md has the numbers). `simulate`
+  which start close together, lose more still (docs/src/diffusion/overview.md has the numbers). At the defaults
+  molecules meet at 0.08 of the rate of theory, and every default run warns. `simulate`
   warns above those steps and names the `dt` that meets them. Without `γ` it decides the brightness too: each
   record carries 1000 photons, so a step ten times shorter makes a frame ten times brighter; give `simulate` the
   rate `γ`. The step also sets the sub-steps per frame (motion blur):
@@ -117,6 +118,7 @@ params = DiffusionSMLMConfig(
 # Mixed mobility: 85% immobile, 5% slow, 10% mobile monomers
 params = DiffusionSMLMConfig(
     monomer_mobility = [(0.85, 0.0), (0.05, 0.08), (0.10, 0.38)],
+    r_react = 0.04,
     dt = 0.00025             # for the fastest population
 )
 ```
@@ -128,9 +130,9 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
     diff_dimer::Float64 = 0.05
     diff_dimer_rot::Float64 = 0.5
     k_off::Float64 = 0.2
-    r_react::Float64 = 0.04
+    r_react::Float64 = 0.01
     d_dimer::Float64 = 0.05
-    dt::Float64 = 0.001
+    dt::Float64 = 0.01
     t_max::Float64 = 10.0
     ndims::Int = 2
     boundary::String = "periodic"
@@ -221,26 +223,26 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
 end
 
 """
-    substeps_per_frame(params::DiffusionSMLMConfig; warn::Bool=true) -> (n_sub, steps_per_frame)
+    substeps_per_frame(params::DiffusionSMLMConfig) -> (n_sub, steps_per_frame)
 
 Number of physics steps `dt` inside one exposure (`n_sub`) and in one frame period
 (`steps_per_frame`). Internal. Timing that is not an integer multiple of `dt` is rounded
 to the nearest step count, and an exposure longer than the frame period is capped at the
-frame period; each case warns with the rule applied, unless `warn` is false.
+frame period; each case warns with the rule applied.
 """
-function substeps_per_frame(params::DiffusionSMLMConfig; warn::Bool=true)
+function substeps_per_frame(params::DiffusionSMLMConfig)
     r_sub = params.camera_exposure / params.dt
     r_frame = 1 / (params.camera_framerate * params.dt)
     n_sub = max(1, round(Int, r_sub))
     steps_per_frame = max(1, round(Int, r_frame))
-    if warn && abs(r_sub - n_sub) > 1e-9 * max(1, r_sub)
+    if abs(r_sub - n_sub) > 1e-9 * max(1, r_sub)
         @warn "camera_exposure=$(params.camera_exposure) is not an integer multiple of dt=$(params.dt); using n_sub=$n_sub sub-steps per frame (effective exposure $(n_sub * params.dt) s)"
     end
-    if warn && abs(r_frame - steps_per_frame) > 1e-9 * max(1, r_frame)
+    if abs(r_frame - steps_per_frame) > 1e-9 * max(1, r_frame)
         @warn "the frame period 1/camera_framerate=$(1 / params.camera_framerate) is not an integer multiple of dt=$(params.dt); using $steps_per_frame steps per frame (effective frame period $(steps_per_frame * params.dt) s)"
     end
     if n_sub > steps_per_frame
-        warn && @warn "camera_exposure=$(params.camera_exposure) is longer than the frame period 1/camera_framerate=$(1 / params.camera_framerate); capping the exposure at the frame period ($steps_per_frame sub-steps); use camera_exposure ≤ 1/camera_framerate"
+        @warn "camera_exposure=$(params.camera_exposure) is longer than the frame period 1/camera_framerate=$(1 / params.camera_framerate); capping the exposure at the frame period ($steps_per_frame sub-steps); use camera_exposure ≤ 1/camera_framerate"
         n_sub = steps_per_frame
     end
     return n_sub, steps_per_frame

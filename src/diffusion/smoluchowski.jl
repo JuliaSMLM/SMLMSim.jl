@@ -392,7 +392,7 @@ function simulate(params::DiffusionSMLMConfig;
 
     # Convert to SMLD
     smld = create_smld(camera_emitters, camera, params; track_D=track_D, track_class=track_class, γ=γ_val,
-                       rate_source=rate_source, n_frames=n_frames)
+                       rate_source=rate_source, n_frames=n_frames, n_sub=n_sub)
 
     # Live emitters are now at the start of the next frame: the exact end state for continuation
     t_end = n_frames * steps_per_frame * params.dt
@@ -544,6 +544,7 @@ Convert a collection of diffusing emitters to a BasicSMLD object.
 - `rate_source::Union{Nothing,String}=nothing`: How the rate was set (`"γ"`, `"photons"` or `"default"`), stored as
   `metadata["rate_source"]`; no key when `nothing`
 - `n_frames::Union{Nothing,Int}=nothing`: Frame count of the movie; the largest frame present when `nothing`
+- `n_sub::Int`: Records of each molecule in a frame, stored as `metadata["n_substeps"]`; computed from `params` by default
 
 # Returns
 - `BasicSMLD`: SMLD containing all emitters for further analysis or visualization
@@ -552,7 +553,8 @@ function create_smld(emitters::Vector{<:AbstractDiffusingEmitter}, camera::Abstr
                      track_D::Dict{Int,Float64}=Dict{Int,Float64}(),
                      track_class::Dict{Int,Int}=Dict{Int,Int}(),
                      γ::Union{Nothing,Real}=nothing, rate_source::Union{Nothing,String}=nothing,
-                     n_frames::Union{Nothing,Int}=nothing)
+                     n_frames::Union{Nothing,Int}=nothing,
+                     n_sub::Int=substeps_per_frame(params)[1])
     # Determine max frame number
     max_frame = n_frames !== nothing ? n_frames : isempty(emitters) ? 0 : maximum(e -> e.frame, emitters)
     
@@ -563,7 +565,7 @@ function create_smld(emitters::Vector{<:AbstractDiffusingEmitter}, camera::Abstr
         "dt" => params.dt,
         "camera_framerate" => params.camera_framerate,
         "camera_exposure" => params.camera_exposure,
-        "n_substeps" => substeps_per_frame(params; warn=false)[1],
+        "n_substeps" => n_sub,
         "monomer_D" => track_D,
         "monomer_class" => track_class,
         "monomer_mobility" => copy(params.monomer_mobility),

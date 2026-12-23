@@ -126,7 +126,7 @@ end
     @test_logs (:warn, r"pattern decides") match_mode=:any simulate(
         StaticSMLMConfig(ndims=3, density=0.2, nframes=2, ndatasets=1); pattern=Nmer2D())
     run(start; kw...) = simulate(DiffusionSMLMConfig(; t_max=0.1, camera_framerate=50.0,
-                                                     camera_exposure=0.02, kw...); starting_conditions=start)
+                                                     camera_exposure=0.02, r_react=0.0, kw...); starting_conditions=start)
     quiet = Base.CoreLogging.Warn
     @test_logs min_level=quiet run([em2(5.0, 5.0)])
     @test_logs (:warn, r"2-dimensional .* ndims = 3") min_level=quiet run([em2(5.0, 5.0)]; ndims=3)

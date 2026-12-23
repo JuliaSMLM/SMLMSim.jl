@@ -97,7 +97,7 @@ images_scmos, _ = gen_images(info_scmos.smld_model, GaussianPSF(0.15); bg=10.0, 
 println("sCMOS static images: size $(size(images_scmos)).")
 
 # For diffusion simulations
-diff_scmos_params = DiffusionSMLMConfig(density=0.5, box_size=10.0)
+diff_scmos_params = DiffusionSMLMConfig(density=0.5, box_size=10.0, r_react=0.04, dt=0.001)
 smld_diff_scmos, _ = simulate(diff_scmos_params; camera=camera_scmos, override_count=10)
 println("sCMOS diffusion: $(length(smld_diff_scmos.emitters)) emitters across all frames.")
 

@@ -99,16 +99,16 @@ the two fastest molecules is more than half of `r_react` in 2D or a quarter in 3
 it.
 
 The partners of a pair that just broke start `d_dimer` apart, close to each other, and a missed encounter costs them more.
-At the default settings, in the same box, they take 0.46 s on average to pair again, and theory says 0.18 s. With the
-default `k_off` of 0.2 s⁻¹ two such molecules are then bound 0.92 of the time instead of 0.97. For pairs that break
-faster the difference is larger, and no warning is given: shorten `dt` until the fraction bound stops changing.
+With `r_react` = 0.04 μm, `d_dimer` = 0.05 μm and a step of 0.001 s, half of `r_react`, they take 0.46 s on average to
+pair again in this box, and theory says 0.18 s. At a `k_off` of 0.2 s⁻¹ two such molecules are then bound 0.92 of the
+time instead of 0.97. For pairs that break faster the difference is larger, and no warning is given: shorten `dt`
+until the fraction bound stops changing.
 
-Through 0.7.3 the defaults were `dt` = 0.01 s and `r_react` = 0.01 μm, a step of 6.3 times `r_react`: molecules met at
-0.08 of the rate of theory, and the two were bound 0.14 of the time instead of 0.80. They are now `dt` =
-0.001 s and `r_react` = 0.04 μm, a step of half of `r_react`. In 3D, `ndims = 3` with these defaults still warns; use
-`dt` = 0.00025 s. A finer step gives more records: `camera_exposure/dt` for each molecule in each frame.
-Without `γ` each record carries 1000 photons, so the new default step makes images ten times brighter than the old
-one, 100,000 photons per molecule in a 0.1 s frame; pass `γ`.
+**The default settings warn.** They are `dt` = 0.01 s and `r_react` = 0.01 μm, a step of 6.3 times `r_react`: molecules meet
+at 0.08 of the rate of theory, and two in this box are bound 0.14 of the time instead of 0.80. Through 0.7.3 nothing
+said so. If it matters how often molecules pair, set `dt` to the value the warning names. A finer step gives more
+records: `camera_exposure/dt` for each molecule in each frame. Without `γ` each record carries 1000 photons, so a step
+ten times shorter makes images ten times brighter; pass `γ`.
 
 Keep `d_dimer` larger than `r_react`. The partners of a broken pair start again `d_dimer` apart, or at
 `r_react` when that is larger. Starting at `r_react` itself about half of them are captured again in the first few steps,

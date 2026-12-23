@@ -101,7 +101,7 @@ end
     @test_logs((:warn, r"k_off=200.0"), (:warn, r"k_off=5000.0"), respect_maxlog=true, min_level=QUIET,
                (run(k_off=200.0); run(k_off=5000.0)))
     big, bigger = IdealCamera(30, 30, 0.1), IdealCamera(40, 40, 0.1)
-    p = DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.1)
+    p = DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.1, r_react=0.0)
     @test_logs((:warn, r"0.0 to 3.0"), (:warn, r"0.0 to 4.0"), respect_maxlog=true, min_level=QUIET,
                (simulate(p; camera=big); simulate(p; camera=bigger)))
 end
@@ -140,12 +140,12 @@ end
     @test isequal(psf.seen, [missing, 4, missing, 4])
 end
 
-@testset "at the default step molecules pair at the rate of diffusion theory" begin
+@testset "at the longest step without a warning molecules meet at 0.85 of the rate of theory" begin
     # two molecules in a periodic square 1 μm wide: the mean time to come within r_react from random positions is
     # (log(1/r_react) - 1.3105) / (2π(D1 + D2)) for r_react much smaller than the box
-    d = DiffusionSMLMConfig()
-    p = DiffusionSMLMConfig(box_size=1.0, k_off=0.0)
-    theory = (log(1 / d.r_react) - 1.3105) / (2π * 2 * d.diff_monomer)
+    p = DiffusionSMLMConfig(box_size=1.0, k_off=0.0, r_react=0.04, dt=0.001)
+    theory = (log(1 / p.r_react) - 1.3105) / (2π * 2 * p.diff_monomer)
+    @test_logs min_level=QUIET simulate(p; override_count=2)
     Random.seed!(3)
     times = map(1:1500) do _
         e, k = ID.build_emitters(p, 1.0, 2), 0
@@ -155,15 +155,17 @@ end
         end
         (k - 0.5) * p.dt
     end
-    # 0.85 of the rate, standard error 0.022; the old defaults gave 0.08
+    # standard error 0.022
     @test 0.75 < theory / mean(times) < 1.05
 end
 
 @testset "a step that jumps over encounters warns" begin
     Random.seed!(4)   # so that no two molecules that stand still start within r_react
-    small(; kw...) = DiffusionSMLMConfig(; box_size=2.0, t_max=0.1, camera_exposure=0.01, camera_framerate=100.0, kw...)
+    small(; kw...) = DiffusionSMLMConfig(; box_size=2.0, t_max=0.1, r_react=0.04, dt=0.001, camera_exposure=0.01,
+                                         camera_framerate=100.0, kw...)
     long = (:warn, r"dt=.* is too long for r_react=.*less often than diffusion theory.*use dt <= ")
-    @test_logs min_level=QUIET simulate(small())                                # the defaults
+    @test_logs long min_level=QUIET simulate(DiffusionSMLMConfig(density=0.1))   # the defaults
+    @test_logs min_level=QUIET simulate(small())
     @test_logs long min_level=QUIET simulate(small(dt=0.002))
     @test_logs long min_level=QUIET simulate(small(r_react=0.01))
     # the dt it names: a step of 15 nm in 2D and 7.5 nm in 3D for r_react = 30 nm and D = 0.1 μm²/s each
