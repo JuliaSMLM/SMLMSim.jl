@@ -42,7 +42,7 @@ params = DiffusionSMLMConfig(t_max=5.0)
 smld, info = simulate(params)
 
 # Deprecated: continue from the records
-params_new = DiffusionSMLMConfig(t_max=10.0, diff_monomer=0.2)
+params_new = DiffusionSMLMConfig(t_max=10.0, diff_monomer=0.05)
 smld_continued, info2 = simulate(params_new; starting_conditions=extract_end_state(smld))
 # Instead:
 smld_continued, info2 = simulate(params_new; starting_conditions=info.end_state)
@@ -76,7 +76,7 @@ function _extract_end_state(smld::BasicSMLD{T,E}) where {T, E<:AbstractDiffusing
         tie && key in ("γ", "rate_source", "monomer_D", "monomer_class") && continue
         haskey(smld.metadata, key) && (metadata[key] = _md_copy(smld.metadata[key]))
     end
-    tie && @warn "extract_end_state: a concatenation or merge of runs (metadata \"concatenated_from\" or \"merged_from\", or two last-frame records of one track at the same timestamp), which continuation does not support; provenance unknown: no γ, rate source or saved D is carried, so each molecule keeps its photons per record and takes the current diff_monomer or monomer_mobility" maxlog=1
+    tie && @warn "extract_end_state: a concatenation or merge of runs (metadata \"concatenated_from\" or \"merged_from\", or two last-frame records of one track at the same timestamp), which continuation does not support; provenance unknown: no γ, rate source or saved D is carried, so each molecule keeps its photons per record and takes the current diff_monomer or monomer_mobility"
     # A second extraction takes the stored path and returns the same emitters in the same order
     metadata["final_state"] = final_emitters
     metadata["last_frame_latest"] = _last_frame_latest(final_emitters)
@@ -146,7 +146,7 @@ function _start(state::DiffusionState, params::DiffusionSMLMConfig, γ, rate_sou
         "starting_conditions: each molecule of the DiffusionState keeps the D and class ",
         "it was drawn, although this config's monomer_mobility no longer has its ",
         "population at that D; its class refers to the mixture that drew it; pass ",
-        "info.end_state.emitters for fresh draws") maxlog=1
+        "info.end_state.emitters for fresh draws")
     # each molecule keeps its emission rate: photons per record scale with the step
     γ_restamp = γ === nothing ? nothing : Float64(γ)
     scale = params.dt / state.dt
@@ -191,12 +191,12 @@ function _start(es::AbstractVector{<:AbstractDiffusingEmitter},
     if length(unique(ids)) != length(ids)
         @warn string("starting_conditions has repeated track_id values; deduplicated to ",
                      "the latest record per track; pass info.end_state of a run to ",
-                     "continue it exactly") maxlog=1
+                     "continue it exactly")
         es = _latest_per_track(es)
     end
     isempty(params.monomer_mobility) || @warn string(
         "Vector starting_conditions get fresh monomer_mobility draws; pass ",
-        "info.end_state of a run to keep each molecule's D") maxlog=1
+        "info.end_state of a run to keep each molecule's D")
     isempty(es) && error("Starting conditions contain no emitters")
     _check_start_fit(es, params)
     γ_restamp = γ === nothing ? nothing : Float64(γ)
@@ -215,12 +215,12 @@ function _check_start_fit(es, params::DiffusionSMLMConfig)
         throw(ArgumentError("starting_conditions: the molecules are partly 2D and partly 3D"))
     nd == params.ndims || @warn string(
         "starting_conditions: the molecules are $nd-dimensional and this config has ndims = ",
-        "$(params.ndims); the run keeps the molecules' dimension") maxlog=1
+        "$(params.ndims); the run keeps the molecules' dimension")
     n = count(e -> any(c -> !(0 <= c <= params.box_size), _coords(e)), es)
     n == 0 || @warn string(
         "starting_conditions: $n of $(length(es)) molecules start outside this config's box, ",
         "[0, $(params.box_size)] μm; they are recorded there until a step moves them into the ",
-        "box, and a pair held by an immobile partner stays outside") maxlog=1
+        "box, and a pair held by an immobile partner stays outside")
     return nothing
 end
 
@@ -245,7 +245,7 @@ function _saved_rate(md, es)
         "starting_conditions: the source's rate was set with γ = $saved_γ, but not every ",
         "resumed molecule carries γ·dt at its saved dt (edited photons or missing dt); ",
         "each keeps its photons per record, as in 0.7.1; pass γ to restamp every ",
-        "molecule") maxlog=1
+        "molecule")
     return (nothing, get(md, "rate_source", nothing) == "default" ? "default" : "photons")
 end
 

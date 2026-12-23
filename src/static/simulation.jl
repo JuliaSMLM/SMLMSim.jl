@@ -51,8 +51,12 @@ and localization uncertainty.
 
 # Returns
 - `Tuple{BasicSMLD, SimInfo}`: (noisy_data, info)
-    - noisy_data: Positions with blinking and localization uncertainty
-    - info: SimInfo containing smld_true, smld_model, timing, and counts
+    - noisy_data: the localizations: positions with localization error, in the frames where a molecule gives at
+      least `params.minphotons` photons
+    - info: SimInfo containing smld_true, smld_model, timing, and counts. `info.smld_model` holds every molecule in
+      every frame it gives light in, at its true position, however dim: make images from it. Its records with
+      at least `minphotons` photons are those of the noisy data, in the same order. Through 0.7.3 it
+      held only those, so the light of dim frames was missing from images.
 
 # Example
 ```julia
@@ -60,7 +64,7 @@ and localization uncertainty.
 params = StaticSMLMConfig(
     density = 2.0,              # 2 patterns per μm²
     σ_psf = 0.15,         # 150nm PSF width
-    minphotons = 100,     # 100 photons for detection
+    minphotons = 50,      # a localization needs 50 photons
     ndatasets = 5,        # 5 independent datasets
     nframes = 2000,       # 2000 frames
     framerate = 100.0     # 100 frames per second
@@ -108,7 +112,8 @@ smld_noisy, info = simulate(params; starting_conditions=custom_emitters)
   The sample continues past it: pattern centers are placed uniformly, at `params.density`
   patterns per μm², over the field widened on every side by the pattern's radius r (the largest
   distance of a binding site, or a line endpoint, from the pattern's center), and only binding
-  sites that land on the camera are kept. The emitter density on the camera is therefore flat to its edges, and a
+  sites that land on the camera are kept. The emitter density on the camera is therefore flat to its edges (images
+  made on the same camera are not: see the `camera` keyword of `gen_images`), and a
   pattern of zero extent (`Nmer2D(n=1, d=0.0)`, `Nmer3D(n=1, d=0.0)`) is placed over the field
   itself. `info.n_patterns` counts the patterns with a binding site on the camera, before
   labeling (a pattern whose sites all get zero fluorophores still counts), and their ids run
@@ -187,7 +192,7 @@ function simulate(params::StaticSMLMConfig;
             pattern = params.ndims == 3 ? Nmer3D() : Nmer2D()
         elseif params.ndims == 3 && pattern isa Pattern2D
             @warn string("simulate: the pattern is 2D and params.ndims = 3; the pattern decides, ",
-                         "so the simulation is 2D; pass a 3D pattern for a 3D one") maxlog=1
+                         "so the simulation is 2D; pass a 3D pattern for a 3D one")
         end
 
         # The camera's full extent, from its first to its last pixel edge (SMLMData's
@@ -283,9 +288,10 @@ function simulate(params::StaticSMLMConfig;
         smld_true = BasicSMLD(emitters, camera, 1, 1, metadata)
     end
 
-    # Apply kinetic model
+    # Apply kinetic model, keeping every frame with light: images are made from these records,
+    # and a camera sees the light of a frame too dim to localize
     smld_model = kinetic_model(smld_true, molecule, params.nframes, params.framerate;
-                             ndatasets=params.ndatasets, minphotons=params.minphotons,
+                             ndatasets=params.ndatasets, minphotons=0,
                              state1=state1, burn_in=burn_in, brightness=brightness)
 
     # Determine PSF scaling based on emitter dimensionality
@@ -302,8 +308,11 @@ function simulate(params::StaticSMLMConfig;
         [params.σ_psf, params.σ_psf, 3.0*params.σ_psf]  # typical 3D PSF scaling
     end
 
-    # Add localization noise with appropriate PSF scaling
-    smld_noisy = apply_noise(smld_model, σ_scaled)
+    # The records bright enough to localize, with localization noise at the appropriate PSF scaling
+    detected = BasicSMLD(filter(e -> _reaches(e.photons, params.minphotons), smld_model.emitters),
+                         smld_model.camera, smld_model.n_frames, smld_model.n_datasets,
+                         smld_model.metadata)
+    smld_noisy = apply_noise(detected, σ_scaled)
 
     elapsed_s = (time_ns() - start_time) / 1e9
 

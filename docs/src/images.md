@@ -56,6 +56,28 @@ The resulting `images` is a 3D array with dimensions `[height, width, frames]` t
 `img_info.n_photons_total` counts only emitters in that dataset and the requested frames.
 Through 0.7.3 the dataset keyword was ignored and all datasets were rendered together.
 
+Make images from `info.smld_model`, not from the first output, `smld_noisy`. `smld_noisy` holds localizations: their
+positions carry a new error in every frame, so a molecule that stands still would jump about in the images, and a fit
+of them would look less precise than it is. `gen_images` warns when it is given such data. `info.smld_model` also holds
+the frames in which a molecule gives less than `minphotons` photons. They are too dim to be localized, and a camera
+still sees their light. Through 0.7.3 they were missing from it.
+
+### Light from beyond the Camera
+
+A static run keeps only the molecules on its own camera. In an image on that camera the molecules inside lose light
+over the edge, and none comes in from outside, so the outermost pixels are too dark: with 0.1 μm pixels and a Gaussian
+PSF 0.13 μm wide, the outermost row has 0.65 of the brightness in the middle, the next one 0.87. To avoid this,
+simulate on a larger camera and render onto the one you want with the keyword `camera`:
+
+```julia
+camera = IdealCamera(64, 64, 0.1)           # the image: 0 to 6.4 μm
+edges = collect(-1.0:0.1:7.4)               # the sample: 1 μm more on every side
+_, info = simulate(params; pattern=pattern, molecule=molecule, camera=IdealCamera(edges, edges))
+images, img_info = gen_images(info.smld_model, psf; camera=camera)
+```
+
+In a diffusion run the box is the sample, and a camera inside it is already lit from outside.
+
 ### Creating a Single Frame
 
 To generate an image for a specific frame:
@@ -78,7 +100,8 @@ gen_images(smld::SMLD, psf::AbstractPSF; kwargs...) -> (Array{T, 3}, info) where
 
 ### Required Parameters
 
-- `smld::SMLD`: Single molecule localization data container
+- `smld::SMLD`: the molecules, at the positions their light comes from: `info.smld_model` of a static run, or the
+  output of a diffusion run
 - `psf::AbstractPSF`: Point spread function model from MicroscopePSFs.jl
 
 ### Optional Keyword Arguments
@@ -88,8 +111,9 @@ gen_images(smld::SMLD, psf::AbstractPSF; kwargs...) -> (Array{T, 3}, info) where
 images, img_info = gen_images(info.smld_model, psf;
     dataset=1,                     # Dataset number to use from SMLD
     frames=nothing,                # Specific frames to generate (default: all frames)
-    support=Inf,                   # PSF support region size in μm (Inf, scalar, or tuple)
-    sampling=2,                    # Supersampling factor for PSF integration
+    camera=nothing,                # Camera to render onto (default: the SMLD's own)
+    support=Inf,                   # PSF support region in μm (Inf, scalar, or tuple)
+    sampling=nothing,              # Points per pixel axis for PSF integration (default: MicroscopePSFs' own)
     threaded=true,                 # Enable multithreading for faster computation
     bg=0.0,                        # Background signal level (photons per pixel)
     poisson_noise=false,           # Apply Poisson noise only (simple shot noise)
@@ -254,16 +278,22 @@ The PSF support region controls how much of the PSF is calculated for each emitt
 
 ```julia
 # Define a small support region (faster but may truncate PSF wings)
-images, img_info = gen_images(smld_model, psf, support=3.0)  # 3.0 μm radius around each emitter
+images, img_info = gen_images(info.smld_model, psf, support=3.0)  # 3.0 μm to each side of each emitter
 
-# Define a rectangular support region
-images, img_info = gen_images(smld_model, psf, support=(3.0, 3.0, 1.0, 1.0))  # (left, right, bottom, top) in μm
+# Compute only one region of the image, the same for all emitters; the pixels outside it stay empty
+images, img_info = gen_images(info.smld_model, psf, support=(2.0, 6.0, 1.0, 4.0))  # (xmin, xmax, ymin, ymax) in μm
 
 # Use infinite support (most accurate but slowest)
-images, img_info = gen_images(smld_model, psf, support=Inf)
+images, img_info = gen_images(info.smld_model, psf, support=Inf)
 ```
 
-Reducing the support region can significantly improve performance for large datasets at the cost of some accuracy. For most PSFs, a support radius of 3-5 times the PSF width (σ) is sufficient (typically 0.5-1.0 μm for a standard SMLM PSF).
+A smaller region is faster and drops the light beyond it. How much depends on the PSF, because the light of a real
+objective falls off much more slowly than a Gaussian. The share of the light kept:
+
+| `support` | 0.5 μm | 1 μm | 2 μm | 3 μm |
+|:--|--:|--:|--:|--:|
+| `GaussianPSF(0.13)` | 100% | 100% | 100% | 100% |
+| `AiryPSF(1.4, 0.67)` | 91% | 96% | 98% | 99% |
 
 ## Images over Wavelength
 

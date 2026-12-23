@@ -19,7 +19,7 @@ SMLMSim primarily models the photon statistics component, which is typically the
 
 ## Theoretical Basis
 
-The fundamental limit of localization precision is given by the Cramér-Rao Lower Bound (CRLB). For a Gaussian PSF in the presence of background noise, the uncertainty in each dimension can be approximated as:
+The fundamental limit of localization precision is given by the Cramér-Rao Lower Bound (CRLB). For a Gaussian PSF without background, the uncertainty in each dimension can be approximated as:
 
 $$\sigma_{\text{loc}} \approx \frac{\sigma_{\text{PSF}}}{\sqrt{N}}$$
 
@@ -30,6 +30,10 @@ Where:
 This formula captures the key insight that localization precision improves with:
 - More photons (higher signal)
 - Smaller PSF width
+
+Background light and pixels of finite size make the real precision worse than this. With 200 photons and 5
+background photons per pixel the formula is too good by a factor of about 1.65. To include them, make images and fit
+them.
 
 ## Implementing Uncertainty in SMLMSim
 
@@ -122,7 +126,8 @@ The number of photons is controlled by:
 
 1. **Fluorophore emission rate**: Set in the molecule model
 2. **Exposure time**: Determined by the framerate
-3. **Detection threshold**: Set with minphotons
+3. **Detection threshold**: Set with minphotons; it decides which frames give a localization, not which light
+   reaches an image
 
 ```julia
 using SMLMSim

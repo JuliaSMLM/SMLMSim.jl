@@ -16,7 +16,8 @@ Metadata and intermediate results from simulation functions.
 - `device_id::Int`: Device identifier (-1 for CPU)
 - `seed::Union{UInt64, Nothing}`: RNG seed for reproducibility (if applicable)
 - `smld_true::Union{BasicSMLD, Nothing}`: Ground truth positions (static simulation only)
-- `smld_model::Union{BasicSMLD, Nothing}`: After kinetic model (static simulation only)
+- `smld_model::Union{BasicSMLD, Nothing}`: After kinetic model: every molecule in every frame it gives light in, at its
+  true position, frames too dim to localize included; make images from it (static simulation only)
 - `n_patterns::Int`: Number of spatial patterns: for the static simulation, those with a binding
   site on the camera, counted before labeling
 - `n_emitters::Int`: Total emitters simulated

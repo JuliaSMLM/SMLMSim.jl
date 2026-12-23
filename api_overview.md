@@ -89,9 +89,10 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
     diff_dimer::Float64 = 0.05      # dimer diffusion coefficient (μm²/s)
     diff_dimer_rot::Float64 = 0.5   # dimer rotational diffusion coefficient (rad²/s)
     k_off::Float64 = 0.2            # dimer dissociation rate (s⁻¹)
-    r_react::Float64 = 0.01         # reaction radius (μm)
+    r_react::Float64 = 0.04         # reaction radius (μm); 0: molecules never pair
     d_dimer::Float64 = 0.05         # monomer separation in dimer (μm)
-    dt::Float64 = 0.01              # physics step (s); also sets sub-steps per frame (motion blur)
+    dt::Float64 = 0.001             # physics step (s); decides how often molecules pair (see below), and sets
+                                    # the sub-steps per frame (motion blur)
     t_max::Float64 = 10.0           # total simulation time (s)
     ndims::Int = 2                  # number of dimensions (2 or 3)
     boundary::String = "periodic"   # boundary condition type ("periodic" or "reflecting")
@@ -102,6 +103,8 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
                                     # (min(D1, D2) × diff_dimer/diff_monomer; needs diff_monomer > 0)
 end
 ```
+
+Two monomers pair only if a step ends with them within `r_react`, so a long step makes pairs form too rarely. `simulate` warns when one step of a pair's separation, `sqrt(2*(D1 + D2)*dt)` on each axis, is more than half of `r_react` in 2D or a quarter in 3D (pairs then form at about 0.85 of the rate of diffusion theory), and when `d_dimer <= r_react`, where the fraction bound depends on `dt` however short it is.
 
 camera_exposure and 1/camera_framerate should be integer multiples of dt (otherwise `simulate` rounds to the nearest step count and warns). The `γ` passed to `simulate` is the emission rate in photons/s; each of the n_sub = camera_exposure/dt records in a frame carries γ·dt. The deprecated `photons` keyword (removed in 0.8.0) is photons per record, equal to `γ = photons/dt`; without either, records carry 1000 photons.
 
@@ -364,7 +367,8 @@ params_diff = DiffusionSMLMConfig(
     box_size = 15.0,      # 15μm box size
     diff_monomer = 0.2,   # 0.2 μm²/s diffusion coefficient
     k_off = 0.1,          # 0.1 s⁻¹ dissociation rate
-    t_max = 20.0          # 20s simulation time
+    dt = 0.0005,          # 0.5 ms step, half of r_react at this diffusion coefficient
+    t_max = 5.0           # 5s simulation time
 )
 ```
 
@@ -467,11 +471,11 @@ throw `ArgumentError` on entry (through 0.7.3 they failed later with a field err
 `IdealCamera(1:128, 1:128, 0.1)`; an explicit camera wins. Through 0.7.3 the default replaced
 an SMLD's camera.
 
-Extra keywords to diffusion `simulate` are ignored with one warning naming them. They are
+Extra keywords to diffusion `simulate` are ignored with a warning naming them. They are
 deprecated and will throw in 0.8.0; through 0.7.3 they were ignored silently. The emission
 rate keyword is `γ`, not `gamma`.
 
-If `k_off * dt > 1`, diffusion `simulate` warns once, naming both values: every bound pair
+If `k_off * dt > 1`, diffusion `simulate` warns, naming both values: every bound pair
 dissociates at the next step, so the mean lifetime is `dt` seconds rather than `1/k_off`.
 The simulation output is unchanged. Through 0.7.3 this probability saturation was silent.
 
@@ -491,7 +495,7 @@ smld_noisy, info = simulate(
 
 # Access intermediate results from info
 smld_true = info.smld_true    # Ground truth positions
-smld_model = info.smld_model  # After kinetic model
+smld_model = info.smld_model  # After kinetic model: every frame with light, however dim (make images from it)
 
 # With Poisson labeling (variable fluorophores per site)
 smld_noisy, info = simulate(
@@ -611,7 +615,7 @@ cube, info = gen_spectral_images(
     dataset=1,                     # Dataset number to render
     frames=nothing,                # Frames to generate (default: all frames)
     support=Inf,                   # PSF support region, as in gen_images
-    sampling=2,                    # Supersampling factor for PSF integration
+    sampling=nothing,              # Points per pixel axis for PSF integration (default: MicroscopePSFs' own)
     threaded=true                  # Multithreading over the different PSFs; a PSF type that
                                    # writes to storage shared between calls needs false
 )
@@ -634,6 +638,11 @@ give the strip as `camera`, built from explicit pixel edges.
 Generate camera images from SMLD data using the specified PSF model.
 Returns a tuple: `(images, ImageInfo)`.
 
+Give the molecules at their true positions: `info.smld_model` of a static run, the output of a diffusion run.
+`gen_images` warns when the positions carry localization error (`smld_noisy`). A static run holds no molecules
+outside its camera, so the outermost pixels of its images are too dark: simulate on a camera about 1 μm larger on
+every side and pass the smaller one as `camera`.
+
 Only the selected `dataset` and frames contribute to images and `info.n_photons_total`.
 Through 0.7.3 the dataset keyword was ignored and all datasets were rendered together.
 For an `SCMOSCamera` with `camera_noise=true`, the camera model already draws shot noise, so
@@ -645,8 +654,10 @@ images, info = gen_images(
     psf;
     dataset=1,                     # Dataset number to use from SMLD
     frames=nothing,                # Specific frames to generate (default: all frames)
+    camera=nothing,                # Camera to render onto (default: the SMLD's own); the light of emitters
+                                   # outside it that falls on it is included
     support=Inf,                   # PSF support region size (see details below)
-    sampling=2,                    # Supersampling factor for PSF integration
+    sampling=nothing,              # Points per pixel axis for PSF integration (default: MicroscopePSFs' own)
     threaded=true,                 # Enable multithreading
     bg=0.0,                        # Background signal level (photons per pixel)
     poisson_noise=false,           # Apply Poisson noise only (simple shot noise)
@@ -664,7 +675,8 @@ println("Total photons: $(info.n_photons_total)")
 support=Inf
 
 # 2. Real number: Use the square region of this half-width around each emitter
-# Typically 3-5× the PSF width is sufficient for accuracy with better performance
+# Faster, and drops the light beyond it: nothing for a Gaussian PSF at 5 times its width; 4% within
+# 1.0 μm for an Airy PSF of NA 1.4 at 0.67 μm
 support=1.0  # 1.0 µm to each side of each emitter
 
 # 3. Tuple (xmin, xmax, ymin, ymax): Explicit region in microns
@@ -907,7 +919,7 @@ smld_noisy, info = simulate(
 
 # Access intermediate results from info
 smld_true = info.smld_true    # Ground truth positions
-smld_model = info.smld_model  # After kinetic model
+smld_model = info.smld_model  # After kinetic model: every frame with light, however dim (make images from it)
 
 # 6. Create microscope images with efficient PSF support
 psf = GaussianPSF(0.15)  # 150nm PSF width

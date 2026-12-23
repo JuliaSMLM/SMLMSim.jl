@@ -30,8 +30,8 @@ using MicroscopePSFs  # for GaussianPSF
 
 # Example: Static simulation
 params_static = StaticSMLMConfig(density=1.0, σ_psf=0.13)
-smld_noisy, info = simulate(params_static)
-# Access intermediate results: info.smld_true, info.smld_model
+smld_noisy, info_static = simulate(params_static)
+# Access intermediate results: info_static.smld_true, info_static.smld_model
 
 # Example: Diffusion simulation
 params_diff = DiffusionSMLMConfig(density=0.5, diff_monomer=0.1)
@@ -39,7 +39,7 @@ smld, info = simulate(params_diff)
 
 # Example: Generate images
 psf = GaussianPSF(0.15)
-images, img_info = gen_images(smld_noisy, psf)
+images, img_info = gen_images(info_static.smld_model, psf)  # the molecules at their true positions
 ```
 """
 module SMLMSim

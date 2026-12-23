@@ -6,18 +6,27 @@
 Generate camera images from SMLD data using the specified PSF model.
 
 # Arguments
-- `smld::SMLD`: Single molecule localization data container
+- `smld::SMLD`: Single molecule localization data container. Its positions are where the light comes from, so give
+  the emitters at their true positions: `info.smld_model` of a static run, the output of a diffusion run. The
+  first output of a static run carries localization error, so a molecule in its images jumps from frame to frame;
+  `gen_images` warns when it is given that one.
 - `psf::AbstractPSF`: Point spread function model
 
 # Keyword arguments
+- `camera::Union{Nothing,AbstractCamera}=nothing`: Camera to render onto (default: `smld.camera`). Emitters outside
+  the camera add the part of their light that falls on it. A static run keeps only the molecules on its own camera,
+  so an image on that camera misses the light from beyond it, and its outermost pixels are too dark: simulate on
+  a camera about 1 μm larger on every side, and render onto the smaller one with this keyword.
 - `dataset::Int=1`: Dataset number to render; photon totals include only this dataset and the selected frames.
   Through 0.7.3 this keyword was ignored and every dataset was rendered together.
 - `frames=nothing`: Specific frames to generate (default: all frames in smld.n_frames)
 - `support::Union{Real,Tuple{<:Real,<:Real,<:Real,<:Real}}=Inf`: PSF support region size:
   - `Inf` (default): Calculate PSF over the entire image (most accurate but slowest)
   - `Real`: Square region of this half-width (in microns) around each emitter
-  - `Tuple{<:Real,<:Real,<:Real,<:Real}`: Explicit region as (xmin, xmax, ymin, ymax) in microns
-- `sampling::Int=2`: Supersampling factor for PSF integration
+  - `Tuple{<:Real,<:Real,<:Real,<:Real}`: One region of the image for all emitters, as its corners
+    (xmin, xmax, ymin, ymax) in microns on the camera; pixels outside it stay empty
+- `sampling::Union{Nothing,Int}=nothing`: Points per pixel axis for the integration of the PSF over a pixel;
+  `nothing` leaves the choice to MicroscopePSFs
 - `threaded::Bool=true`: Enable multithreading for faster computation
 - `bg::Float64=0.0`: Background signal level (photons per pixel)
 - `poisson_noise::Bool=false`: Apply Poisson noise only (for simple shot noise).
@@ -37,15 +46,17 @@ The records of the requested frames are sorted into those frames in one pass, so
 movie costs in proportion to its records plus the frames rendered; through 0.7.3 each frame
 searched every record, so the cost grew with the square of the movie length.
 
-For the `support` parameter, using a finite radius (typically 3-5× the PSF width)
-provides a good balance between accuracy and performance. For example, with a PSF
-width of 0.15μm, a support radius of 0.5-1.0μm is usually sufficient.
+A finite `support` is faster and drops the light beyond it. How much depends on the PSF: a
+Gaussian of width σ keeps 99.99% of its light within 4σ, but the light of a real objective falls
+off slowly. An `AiryPSF` of NA 1.4 at 0.67 μm keeps 91% within 0.5 μm, 96% within 1 μm and 98%
+within 2 μm.
 """
 function gen_images(smld::SMLD, psf::AbstractPSF;
           dataset::Int=1,
           frames=nothing,
+          camera::Union{Nothing,AbstractCamera}=nothing,
           support::Union{Real,Tuple{<:Real,<:Real,<:Real,<:Real}}=Inf,
-          sampling::Int=2,
+          sampling::Union{Nothing,Int}=nothing,
           threaded::Bool=true,
           bg::Float64=0.0,
           poisson_noise::Bool=false,
@@ -59,8 +70,10 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
         frames = 1:smld.n_frames
     end
 
-    # Get camera dimensions from SMLD
-    camera = smld.camera
+    _warn_noisy_positions(smld)
+
+    # The camera to render onto
+    camera === nothing && (camera = smld.camera)
     width = length(camera.pixel_edges_x) - 1
     height = length(camera.pixel_edges_y) - 1
 
@@ -101,11 +114,11 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
         # Generate image with all emitters at once
         img = integrate_pixels(
             psf,
-            smld.camera,
+            camera,
             frame_emitters;
             support=support,
-            sampling=sampling,
-            threaded=threaded
+            threaded=threaded,
+            _sampling(sampling)...
         )
 
         # Add image to background
@@ -136,7 +149,7 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
             end
         else
             # For IdealCamera, camera_noise flag is ignored (IdealCamera is Poisson-only)
-            @warn "Camera noise only supported for SCMOSCamera. Use poisson_noise=true for IdealCamera." maxlog=1
+            @warn "Camera noise only supported for SCMOSCamera. Use poisson_noise=true for IdealCamera."
         end
     end
 
@@ -170,6 +183,22 @@ function gen_image(smld::SMLD, psf::AbstractPSF, frame::Int; kwargs...)
     # Call gen_images with a single frame
     images, info = gen_images(smld, psf; frames=[frame], kwargs...)
     return images[:,:,1], info
+end
+
+# The `sampling` keyword for MicroscopePSFs: none for `nothing`, so that its own default holds
+_sampling(::Nothing) = (;)
+_sampling(n::Int) = (; sampling=n)
+
+# Images need the positions the light came from. The first output of a static run has
+# localization error added to them, a new error in every frame.
+function _warn_noisy_positions(smld)
+    hasproperty(smld, :metadata) &&
+        get(smld.metadata, "simulation_type", nothing) == "noisy_model" &&
+        @warn string("the positions of this data set carry localization error (apply_noise added it, as static ",
+                     "simulate does for its first output), so a molecule in the images jumps from frame to ",
+                     "frame; make images from info.smld_model, which holds the same molecules at their true ",
+                     "positions")
+    return nothing
 end
 
 # A speed workaround, to be deleted when MicroscopePSFs no longer needs it. Its

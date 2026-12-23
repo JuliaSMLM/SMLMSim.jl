@@ -12,8 +12,8 @@ Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
 - `diff_dimer::Float64`: dimer diffusion coefficient (μm²/s)
 - `diff_dimer_rot::Float64`: dimer rotational diffusion coefficient (rad²/s)
 - `k_off::Float64`: dimer dissociation rate (s⁻¹)
-- `r_react::Float64`: reaction radius (μm): two monomers closer than this form a pair, by their distance in
-  Float64 from the stored coordinates, to the minimum image under periodic boundaries (0.7.1 took the plain
+- `r_react::Float64`: reaction radius (μm), 0 for molecules that never pair: two monomers closer than this at the
+  end of a step form a pair, by their distance in Float64 from the stored coordinates, to the minimum image under periodic boundaries (0.7.1 took the plain
   difference, so no pair formed across a periodic edge)
 - `d_dimer::Float64`: monomer separation in dimer (μm)
   On dissociation the partners are placed at least `r_react` apart along the pair axis (the
@@ -30,8 +30,15 @@ Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
   reflecting anchored formation that kept its separation, or a periodic bond whose minimum image is
   shorter), and one closer than `r_react` moves at the split. The rules: docs/src/diffusion/rules.md.
   A mobile partner can still diffuse back within `r_react` in its free step and re-form: that is
-  geminate re-encounter in the contact model, not a re-capture bug.
-- `dt::Float64`: physics step (s); also sets the sub-steps per frame (motion blur):
+  geminate re-encounter in the contact model, not a re-capture bug. With `d_dimer <= r_react` the partners
+  start again at `r_react` itself, and how many re-form at once depends on `dt` and has no limit as `dt`
+  gets smaller, so neither does the fraction of molecules bound: `simulate` warns. Use `d_dimer > r_react`.
+- `dt::Float64`: physics step (s). Two monomers pair only if they are within `r_react` at the end of a step, so
+  the step also decides how often they pair. One step changes a pair's separation by `sqrt(2*(D1 + D2)*dt)` on
+  each axis; when that is half of `r_react` in 2D, or a quarter in 3D, pairs form about 15% less often than
+  diffusion theory says, and longer steps lose more (docs/src/diffusion/overview.md has a table). `simulate`
+  warns above those steps and names the `dt` that meets them. The step also sets the sub-steps per frame
+  (motion blur):
   camera_exposure and 1/camera_framerate should be integer multiples of dt (otherwise
   `simulate` rounds to the nearest step count and warns)
 - `t_max::Float64`: total simulation time (s); rounded down to whole frame periods
@@ -89,15 +96,15 @@ params = DiffusionSMLMConfig()
 # Custom parameters
 params = DiffusionSMLMConfig(
     density = 1.0,           # 1 molecule per um³ in this 3D example (per um² in 2D)
-    box_size = 20.0,         # 20um × 20um × 20um box
+    box_size = 5.0,          # 5um × 5um × 5um box
     diff_monomer = 0.2,      # 0.2 μm²/s
     diff_dimer = 0.1,        # 0.1 μm²/s
     diff_dimer_rot = 0.8,    # 0.8 rad²/s
     k_off = 0.1,             # 0.1 s⁻¹
-    r_react = 0.02,          # 20nm reaction radius
+    r_react = 0.05,          # 50nm reaction radius
     d_dimer = 0.06,          # 60nm dimer separation
-    dt = 0.005,              # 5ms time step
-    t_max = 20.0,            # 20s simulation
+    dt = 0.0001,             # 0.1ms time step: a pair's separation steps by 9nm on each axis
+    t_max = 2.0,             # 2s simulation
     ndims = 3,               # 3D simulation
     boundary = "reflecting", # reflecting boundaries
     camera_framerate = 20.0, # 20 frames per second
@@ -117,9 +124,9 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
     diff_dimer::Float64 = 0.05
     diff_dimer_rot::Float64 = 0.5
     k_off::Float64 = 0.2
-    r_react::Float64 = 0.01
+    r_react::Float64 = 0.04
     d_dimer::Float64 = 0.05
-    dt::Float64 = 0.01
+    dt::Float64 = 0.001
     t_max::Float64 = 10.0
     ndims::Int = 2
     boundary::String = "periodic"
@@ -158,8 +165,8 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
         if k_off < 0
             throw(ArgumentError("Dissociation rate must be non-negative"))
         end
-        if r_react <= 0
-            throw(ArgumentError("Reaction radius must be positive"))
+        if !(r_react >= 0)
+            throw(ArgumentError("Reaction radius must be non-negative"))
         end
         if d_dimer <= 0
             throw(ArgumentError("Dimer separation must be positive"))
@@ -210,29 +217,55 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
 end
 
 """
-    substeps_per_frame(params::DiffusionSMLMConfig) -> (n_sub, steps_per_frame)
+    substeps_per_frame(params::DiffusionSMLMConfig; warn::Bool=true) -> (n_sub, steps_per_frame)
 
 Number of physics steps `dt` inside one exposure (`n_sub`) and in one frame period
 (`steps_per_frame`). Internal. Timing that is not an integer multiple of `dt` is rounded
 to the nearest step count, and an exposure longer than the frame period is capped at the
-frame period; each case warns (once) with the rule applied.
+frame period; each case warns with the rule applied, unless `warn` is false.
 """
-function substeps_per_frame(params::DiffusionSMLMConfig)
+function substeps_per_frame(params::DiffusionSMLMConfig; warn::Bool=true)
     r_sub = params.camera_exposure / params.dt
     r_frame = 1 / (params.camera_framerate * params.dt)
     n_sub = max(1, round(Int, r_sub))
     steps_per_frame = max(1, round(Int, r_frame))
-    if abs(r_sub - n_sub) > 1e-9 * max(1, r_sub)
-        @warn "camera_exposure=$(params.camera_exposure) is not an integer multiple of dt=$(params.dt); using n_sub=$n_sub sub-steps per frame (effective exposure $(n_sub * params.dt) s)" maxlog=1
+    if warn && abs(r_sub - n_sub) > 1e-9 * max(1, r_sub)
+        @warn "camera_exposure=$(params.camera_exposure) is not an integer multiple of dt=$(params.dt); using n_sub=$n_sub sub-steps per frame (effective exposure $(n_sub * params.dt) s)"
     end
-    if abs(r_frame - steps_per_frame) > 1e-9 * max(1, r_frame)
-        @warn "the frame period 1/camera_framerate=$(1 / params.camera_framerate) is not an integer multiple of dt=$(params.dt); using $steps_per_frame steps per frame (effective frame period $(steps_per_frame * params.dt) s)" maxlog=1
+    if warn && abs(r_frame - steps_per_frame) > 1e-9 * max(1, r_frame)
+        @warn "the frame period 1/camera_framerate=$(1 / params.camera_framerate) is not an integer multiple of dt=$(params.dt); using $steps_per_frame steps per frame (effective frame period $(steps_per_frame * params.dt) s)"
     end
     if n_sub > steps_per_frame
-        @warn "camera_exposure=$(params.camera_exposure) is longer than the frame period 1/camera_framerate=$(1 / params.camera_framerate); capping the exposure at the frame period ($steps_per_frame sub-steps); use camera_exposure ≤ 1/camera_framerate" maxlog=1
+        warn && @warn "camera_exposure=$(params.camera_exposure) is longer than the frame period 1/camera_framerate=$(1 / params.camera_framerate); capping the exposure at the frame period ($steps_per_frame sub-steps); use camera_exposure ≤ 1/camera_framerate"
         n_sub = steps_per_frame
     end
     return n_sub, steps_per_frame
+end
+
+# Warn when `dt` decides how often molecules pair. `D` holds each molecule's monomer diffusion coefficient.
+# The end of a step is the only moment a pair can form, so a step long against r_react jumps over most
+# encounters. For the two fastest molecules the step may be half of r_react in 2D and a quarter in 3D: pairs then
+# form at about 0.85 of the rate of diffusion theory. Partners of a pair no longer than r_react start again at
+# r_react, where the chance to re-form at once has no limit as dt shrinks. Internal.
+function _warn_binding_step(params::DiffusionSMLMConfig, D::Vector{Float64})
+    (length(D) < 2 || params.r_react == 0) && return nothing
+    D12 = sum(partialsort(D, 1:2; rev=true))
+    step, r = sqrt(2 * D12 * params.dt), params.r_react
+    share, words = params.ndims == 3 ? (0.25, "a quarter") : (0.5, "half")
+    nm(x) = string(round(1000x; sigdigits=3), " nm")
+    if step > share * (1 + 1e-9) * r
+        dt_max = round((share * r)^2 / (2 * D12), RoundDown; sigdigits=2)
+        @warn string("dt=$(params.dt) s is too long for r_react=$r μm: one step changes the separation of two ",
+                     "molecules by $(nm(step)) on each axis (standard deviation), and they pair only if a step ends ",
+                     "with them within $(nm(r)), so they form pairs less often than diffusion theory says; ",
+                     "for a step of $words of r_react use dt <= $dt_max s, or r_react = 0 for molecules that never pair")
+    end
+    if params.k_off > 0 && params.d_dimer <= r
+        @warn string("d_dimer=$(params.d_dimer) μm is not larger than r_react=$r μm: the partners of a broken pair ",
+                     "start again at r_react, and how many re-form at once, and so the fraction bound, depends on ",
+                     "dt=$(params.dt) s however short it is; use d_dimer > r_react")
+    end
+    return nothing
 end
 
 """

@@ -45,8 +45,8 @@ function _render_species!(cube::Array{Float64,4}, psf::AbstractPSF, camera, reco
                           fractions::Vector{Float64}, bins::Vector{Int}, i::Int;
                           support, sampling, threaded)
     isempty(bins) && return cube
-    image = integrate_pixels(psf, camera, records; support=support, sampling=sampling,
-                             threaded=threaded)
+    image = integrate_pixels(psf, camera, records; support=support, threaded=threaded,
+                             _sampling(sampling)...)
     for k in bins
         _add_scaled!(cube, image, fractions[k], k, i)
     end
@@ -86,7 +86,7 @@ instrument's own optics to the cube, then `poisson_noise` or `scmos_noise`.
   `gen_images`. A number is the half-width in μm of the square region around each emitter
   over which its PSF is computed; an emitter outside the pixel grid contributes the part of
   that region that lies on the grid.
-- `sampling::Int=2`: supersampling factor for PSF integration
+- `sampling::Union{Nothing,Int}=nothing`: points per pixel axis for the PSF integration, as in `gen_images`
 - `threaded::Bool=true`: use multithreading, see Notes
 
 # Returns
@@ -137,7 +137,7 @@ function gen_spectral_images(psf, samples::SpectralSample...;
                              dataset::Int=1,
                              frames=nothing,
                              support::Union{Real,Tuple{<:Real,<:Real,<:Real,<:Real}}=Inf,
-                             sampling::Int=2,
+                             sampling::Union{Nothing,Int}=nothing,
                              threaded::Bool=true)
     isempty(samples) &&
         throw(ArgumentError("give at least one sample to render, after the PSF"))
@@ -152,12 +152,14 @@ end
 # of sample, camera, frame and support types: the work is done in the functions called from
 # here, which are compiled for their own types.
 function _spectral_cube(psf, samples::Tuple, edges::Vector{Float64}, min_fraction::Real,
-                        camera, dataset::Int, frames, support, sampling::Int,
+                        camera, dataset::Int, frames, support,
+                        sampling::Union{Nothing,Int},
                         threaded::Bool)
     @nospecialize psf samples min_fraction camera frames support
     start_time = time_ns()
 
     smlds = map(first, samples)
+    foreach(_warn_noisy_positions, smlds)
     if camera === nothing
         grid = first(smlds).camera
         all(s -> s.camera.pixel_edges_x == grid.pixel_edges_x &&

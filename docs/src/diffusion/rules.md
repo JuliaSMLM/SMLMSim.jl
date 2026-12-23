@@ -180,5 +180,5 @@ steps. Such a run then shows a false tie, which only drops its γ rate and saved
   source.
 - **Saved mixture:** `create_smld` stores `metadata["monomer_mobility"]`, a copy of the config's mixture at run time,
   so an in-place edit of the mutable config after the run cannot hide a change.
-- **Warnings:** each names what was kept or dropped and why, and is shown at most once per Julia session
-  (`maxlog=1`).
+- **Warnings:** each names what was kept or dropped and why, once in every run it applies to. The two that say a
+  function or a kind of start is deprecated are shown at most once per Julia session (`maxlog=1`).

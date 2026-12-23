@@ -32,9 +32,9 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.2,          # s⁻¹
-    r_react = 0.01,       # μm
+    r_react = 0.04,       # μm
     d_dimer = 0.05,       # μm
-    dt = 0.01,            # s
+    dt = 0.001,           # s
     t_max = 10.0,         # s
     camera_framerate = 10.0  # fps
 )
@@ -119,10 +119,10 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.2,     # μm²/s (moderate diffusion)
     diff_dimer = 0.1,       # μm²/s
     k_off = 0.1,            # s⁻¹
-    r_react = 0.01,         # μm
+    r_react = 0.04,         # μm
     d_dimer = 0.05,         # μm
-    dt = 0.001,             # s (1ms time steps for accurate diffusion)
-    t_max = 5.0,            # s (5 seconds total)
+    dt = 0.0005,            # s (at D = 0.2 μm²/s, a step of half of r_react)
+    t_max = 2.0,            # s (2 seconds total)
     camera_framerate = 10.0, # fps (10 frames per second)
     camera_exposure = 0.1    # s (100ms exposure time)
 )
@@ -240,9 +240,9 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.2,          # s⁻¹
-    r_react = 0.01,       # μm
+    r_react = 0.04,       # μm
     d_dimer = 0.05,       # μm
-    dt = 0.01,            # s
+    dt = 0.001,           # s
     t_max = 5.0,          # s
     camera_framerate = 10.0,  # fps
     camera_exposure = 0.1     # s
@@ -321,7 +321,7 @@ params = DiffusionSMLMConfig(
     k_off = 0.5,          # s⁻¹ (moderate dimer stability)
     r_react = 0.05,       # μm (large reaction radius for demonstration)
     d_dimer = 0.07,       # μm (dimer separation)
-    dt = 0.01,            # s
+    dt = 0.001,           # s
     t_max = 5.0,          # s
     boundary = "reflecting",  # Reflecting boundaries
     camera_framerate = 10.0   # fps
@@ -385,23 +385,8 @@ ax = Axis(fig[1, 1],
 
 # Plot trajectories with state-dependent coloring
 for (i, traj) in enumerate(trajectories)
-    # Create segments with colors based on state
-    segments_x = []
-    segments_y = []
-    colors = []
-    
-    for j in 1:(length(traj.times)-1)
-        push!(segments_x, [traj.x[j], traj.x[j+1]])
-        push!(segments_y, [traj.y[j], traj.y[j+1]])
-        push!(colors, traj.states[j] == :monomer ? :blue : :red)
-    end
-    
-    # Plot each segment with appropriate color
-    for j in 1:length(segments_x)
-        lines!(ax, segments_x[j], segments_y[j], 
-               color=colors[j], linewidth=2, 
-               label=j==1 ? "Particle $(traj.id)" : nothing)
-    end
+    colors = [state == :monomer ? :blue : :red for state in traj.states]
+    lines!(ax, traj.x, traj.y, color=colors, linewidth=1)
     
     # Mark starting position
     scatter!(ax, [traj.x[1]], [traj.y[1]], 

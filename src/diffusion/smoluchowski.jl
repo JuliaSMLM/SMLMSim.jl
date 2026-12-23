@@ -200,15 +200,17 @@ have both frame number and timestamp information, and a SimInfo.
   - Can specify SCMOSCamera for realistic noise modeling
   - The box [0, box_size] in each dimension is the sample, and a camera is a view into it: a
     camera smaller than the box sees molecules diffuse in and out of view, and pixels of a camera
-    that lie outside the box can never hold a molecule (`simulate` warns once, naming them)
-- Additional keywords are ignored with a warning naming them (once). This use is deprecated
+    that lie outside the box can never hold a molecule (`simulate` warns, naming them)
+- Additional keywords are ignored with a warning naming them. This use is deprecated
   and will throw in 0.8.0. Through 0.7.3 additional keywords were ignored silently.
-- Dissociation uses the per-step probability `k_off * dt`. If it exceeds 1, `simulate` warns
-  once: every bound pair dissociates at the next step, giving a mean lifetime of `dt` seconds
+- Dissociation uses the per-step probability `k_off * dt`. If it exceeds 1, `simulate`
+  warns: every bound pair dissociates at the next step, giving a mean lifetime of `dt` seconds
   rather than `1/k_off`. The output is unchanged. Through 0.7.3 this saturation was silent.
 
 # Warnings
-Each warns once and then runs with the stated rule: `camera_exposure` or the frame period not an
+Each warns once in every run it applies to, and the run goes on by the stated rule: a `dt` too long for
+`r_react`, or a `d_dimer` not larger than `r_react`, so that `dt` decides how often molecules pair (see
+[`DiffusionSMLMConfig`](@ref)), `camera_exposure` or the frame period not an
 integer multiple of `dt` (rounded to the nearest step count), `camera_exposure` longer than the
 frame period (capped at the frame period), `t_max` under one frame period (one frame is
 simulated), Vector `starting_conditions` with repeated track_id (latest record per track), a
@@ -256,11 +258,11 @@ function simulate(params::DiffusionSMLMConfig;
     start_time = time_ns()
 
     if !isempty(kwargs)
-        @warn "simulate(::DiffusionSMLMConfig): ignored keywords: $(join(keys(kwargs), ", ")); extra keywords are deprecated and will throw in 0.8.0" maxlog=1
+        @warn "simulate(::DiffusionSMLMConfig): ignored keywords: $(join(keys(kwargs), ", ")); extra keywords are deprecated and will throw in 0.8.0"
     end
 
     if params.k_off * params.dt > 1
-        @warn "k_off=$(params.k_off) s⁻¹ and dt=$(params.dt) s give k_off * dt=$(params.k_off * params.dt) > 1; every bound pair dissociates at the next step, so the mean lifetime is dt=$(params.dt) s rather than 1/k_off=$(1 / params.k_off) s" maxlog=1
+        @warn "k_off=$(params.k_off) s⁻¹ and dt=$(params.dt) s give k_off * dt=$(params.k_off * params.dt) > 1; every bound pair dissociates at the next step, so the mean lifetime is dt=$(params.dt) s rather than 1/k_off=$(1 / params.k_off) s"
     end
 
     photons !== nothing && γ !== nothing &&
@@ -282,7 +284,7 @@ function simulate(params::DiffusionSMLMConfig;
     n_sub, steps_per_frame = substeps_per_frame(params)
     n_frames = floor(Int, params.t_max * params.camera_framerate + 1e-9)
     if n_frames < 1
-        @warn "t_max ($(params.t_max) s) is shorter than one frame period (1/camera_framerate = $(1 / params.camera_framerate) s); simulating one frame" maxlog=1
+        @warn "t_max ($(params.t_max) s) is shorter than one frame period (1/camera_framerate = $(1 / params.camera_framerate) s); simulating one frame"
         n_frames = 1
     end
 
@@ -308,7 +310,7 @@ function simulate(params::DiffusionSMLMConfig;
     else
         override_count === nothing || @warn string(
             "simulate: override_count is ignored with starting_conditions, which set the ",
-            "molecules of the run") maxlog=1
+            "molecules of the run")
         s = _start(starting_conditions, params, γ, rate_source)
         prior_D, prior_class, prior_mix, sim_params = s.D, s.class, s.mix, s.sim_params
         rate_source = s.rate_source
@@ -322,7 +324,7 @@ function simulate(params::DiffusionSMLMConfig;
                 e.partner_id == e.track_id
         end
         if any(orphan, start_emitters)
-            @warn "starting_conditions has dimers without a matching dimer partner; converted to monomers" maxlog=1
+            @warn "starting_conditions has dimers without a matching dimer partner; converted to monomers"
             start_emitters = [orphan(e) ? restamp(e; state=:monomer, partner_id=nothing) : e
                               for e in start_emitters]
         end
@@ -360,8 +362,10 @@ function simulate(params::DiffusionSMLMConfig;
                      "\"monomer_D\") although this config's monomer_mobility differs from ",
                      "the source run's; the new mixture applies only to tracks without a ",
                      "saved D; pass info.end_state.emitters of the source run (and γ, to ",
-                     "keep a γ rate) for fresh draws") maxlog=1
+                     "keep a γ rate) for fresh draws")
     end
+
+    _warn_binding_step(params, [get(track_D, e.track_id, params.diff_monomer) for e in emitters])
 
     # Store camera-frame emitters
     camera_emitters = Vector{eltype(emitters)}()
@@ -517,7 +521,7 @@ function _warn_camera_outside_box(camera::AbstractCamera, box::Real)
           "but molecules live only in the box, 0 to $box μm"
     isempty(whole) || (msg *= "; pixel " * join(whole, " and ") * " lie wholly outside it and can never hold a molecule")
     isempty(part) || (msg *= "; pixel " * join(part, " and ") * " lie partly outside it")
-    @warn msg maxlog=1
+    @warn msg
     return nothing
 end
 
@@ -558,7 +562,7 @@ function create_smld(emitters::Vector{<:AbstractDiffusingEmitter}, camera::Abstr
         "dt" => params.dt,
         "camera_framerate" => params.camera_framerate,
         "camera_exposure" => params.camera_exposure,
-        "n_substeps" => substeps_per_frame(params)[1],
+        "n_substeps" => substeps_per_frame(params; warn=false)[1],
         "monomer_D" => track_D,
         "monomer_class" => track_class,
         "monomer_mobility" => copy(params.monomer_mobility),
