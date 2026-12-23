@@ -39,8 +39,9 @@ Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
   each axis; when that is half of `r_react` in 2D, or a quarter in 3D, molecules in a box 1 μm wide meet
   about 15% less often than diffusion theory says, and longer steps lose more. The partners of a broken pair,
   which start close together, lose more still (docs/src/diffusion/overview.md has the numbers). `simulate`
-  warns above those steps and names the `dt` that meets them. The step also sets the sub-steps per frame
-  (motion blur):
+  warns above those steps and names the `dt` that meets them. Without `γ` it decides the brightness too: each
+  record carries 1000 photons, so a step ten times shorter makes a frame ten times brighter; give `simulate` the
+  rate `γ`. The step also sets the sub-steps per frame (motion blur):
   camera_exposure and 1/camera_framerate should be integer multiples of dt (otherwise
   `simulate` rounds to the nearest step count and warns)
 - `t_max::Float64`: total simulation time (s); rounded down to whole frame periods
@@ -115,7 +116,8 @@ params = DiffusionSMLMConfig(
 
 # Mixed mobility: 85% immobile, 5% slow, 10% mobile monomers
 params = DiffusionSMLMConfig(
-    monomer_mobility = [(0.85, 0.0), (0.05, 0.08), (0.10, 0.38)]
+    monomer_mobility = [(0.85, 0.0), (0.05, 0.08), (0.10, 0.38)],
+    dt = 0.00025             # for the fastest population
 )
 ```
 """
@@ -263,7 +265,8 @@ function _warn_binding_step(params::DiffusionSMLMConfig, emitters, D_of)
         @warn string("dt=$(params.dt) s is too long for r_react=$r μm: one step changes the separation of two ",
                      "molecules by $(nm(step)) on each axis (standard deviation), and they pair only if a step ends ",
                      "with them within $(nm(r)), so they form pairs less often than diffusion theory says; ",
-                     "for a step of $words of r_react use dt <= $dt_max s, or r_react = 0 for molecules that never pair")
+                     "for a step of $words of r_react use dt <= $dt_max s, or r_react = 0 for molecules that never pair (pass γ, the ",
+                     "emission rate: without it a shorter dt makes every frame brighter)")
     end
     if params.k_off > 0 && params.d_dimer <= r
         @warn string("d_dimer=$(params.d_dimer) μm is not larger than r_react=$r μm: the partners of a broken pair ",

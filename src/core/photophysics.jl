@@ -145,7 +145,7 @@ Generate kinetic blinking model from existing localization data.
 
 # Details
 Each non-zero `track_id` identifies one molecule, using its first record. Repeated non-zero
-ids at different positions warn once because later positions are dropped. Each emitter with
+ids at different positions warn because later positions are dropped. Each emitter with
 `track_id == 0` is an independent, unlinked molecule; its output id is the next free integer
 above the largest non-zero id, in input order. If these ids would overflow `Int`, an
 `ArgumentError` names the largest non-zero id. Molecules run in sorted non-zero id order,

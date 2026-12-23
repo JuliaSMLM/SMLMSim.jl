@@ -89,7 +89,7 @@ starting conditions.
 
 Each emitter with `track_id == 0` is an independent molecule. Its output gets the next free id
 above the largest non-zero input id, in input order. Each non-zero id keeps its first record;
-repeated records at different positions warn once because later positions are dropped.
+repeated records at different positions warn because later positions are dropped.
 Molecules run in sorted non-zero id order, then unlinked input order. Through 0.7.3 all zero
 ids were collapsed into one molecule and conflicting linked positions were dropped silently.
 

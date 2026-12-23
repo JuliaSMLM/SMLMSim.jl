@@ -40,13 +40,18 @@ function add_coordinate_noise(emitter::Emitter3DFit{T}, σ::Vector{<:AbstractFlo
 end
 
 """
-    apply_noise(smld::BasicSMLD, σ_psf::AbstractFloat)
+    apply_noise(smld::BasicSMLD, σ_psf::AbstractFloat; minphotons::Real=0)
 
 Add localization uncertainty to 2D emitter positions based on photon counts.
 
 # Arguments
 - `smld::BasicSMLD`: Input SMLD containing 2D emitters
 - `σ_psf::AbstractFloat`: PSF width in microns
+
+# Keyword arguments
+- `minphotons::Real=0`: photons a record needs to be localized (to within a relative 1e-9); dimmer records are left out.
+  `info.smld_model` of static `simulate` holds frames of any brightness, so give the threshold with it: a frame
+  of a few photons otherwise becomes a localization with an error of a micron
 
 # Returns
 - `BasicSMLD`: New SMLD with noisy positions and updated uncertainties
@@ -59,19 +64,20 @@ additional parameters to compute non-zero covariance.
 # Example
 ```julia
 # Then add localization noise with specific PSF width
-smld_noisy = apply_noise(smld_model, 0.13)  # 130nm PSF width
+smld_noisy = apply_noise(smld_model, 0.13; minphotons=50)  # 130nm PSF width
 ```
 """
-function apply_noise(smld::BasicSMLD, σ_psf::AbstractFloat)
+function apply_noise(smld::BasicSMLD, σ_psf::AbstractFloat; minphotons::Real=0)
     # Check if this is a 2D SMLD
     emitter_type = eltype(smld.emitters)
     if !(emitter_type <: Emitter2DFit)
         error("Cannot apply scalar σ_psf to non-2D emitter type: $(emitter_type)")
     end
 
-    new_emitters = similar(smld.emitters)
+    emitters = filter(e -> _reaches(e.photons, minphotons), smld.emitters)
+    new_emitters = similar(emitters)
 
-    for (i, emitter) in enumerate(smld.emitters)
+    for (i, emitter) in enumerate(emitters)
         if emitter.photons <= 0
             error("Emitter photon count must be positive")
         end
@@ -109,13 +115,18 @@ function apply_noise(smld::BasicSMLD, σ_psf::AbstractFloat)
 end
 
 """
-    apply_noise(smld::BasicSMLD, σ_psf::Vector{<:AbstractFloat})
+    apply_noise(smld::BasicSMLD, σ_psf::Vector{<:AbstractFloat}; minphotons::Real=0)
 
 Add localization uncertainty to 3D emitter positions based on photon counts.
 
 # Arguments
 - `smld::BasicSMLD`: Input SMLD containing 3D emitters
 - `σ_psf::Vector{<:AbstractFloat}`: PSF widths [σx, σy, σz] in microns
+
+# Keyword arguments
+- `minphotons::Real=0`: photons a record needs to be localized (to within a relative 1e-9); dimmer records are left out.
+  `info.smld_model` of static `simulate` holds frames of any brightness, so give the threshold with it: a frame
+  of a few photons otherwise becomes a localization with an error of a micron
 
 # Returns
 - `BasicSMLD`: New SMLD with noisy positions and updated uncertainties
@@ -130,10 +141,10 @@ additional parameters to compute non-zero covariance.
 # smld_model: a 3D SMLD, e.g. info.smld_model from simulate(StaticSMLMConfig(ndims=3))
 # Add localization noise with specific PSF widths
 σ_psf = [0.13, 0.13, 0.39]  # 130nm lateral, 390nm axial
-smld_noisy = apply_noise(smld_model, σ_psf)
+smld_noisy = apply_noise(smld_model, σ_psf; minphotons=50)
 ```
 """
-function apply_noise(smld::BasicSMLD, σ_psf::Vector{<:AbstractFloat})
+function apply_noise(smld::BasicSMLD, σ_psf::Vector{<:AbstractFloat}; minphotons::Real=0)
     # Check if this is a 3D SMLD
     emitter_type = eltype(smld.emitters)
     if !(emitter_type <: Emitter3DFit)
@@ -144,9 +155,10 @@ function apply_noise(smld::BasicSMLD, σ_psf::Vector{<:AbstractFloat})
         error("3D emitter type requires vector of 3 σ_psf values [σx, σy, σz]")
     end
 
-    new_emitters = similar(smld.emitters)
+    emitters = filter(e -> _reaches(e.photons, minphotons), smld.emitters)
+    new_emitters = similar(emitters)
 
-    for (i, emitter) in enumerate(smld.emitters)
+    for (i, emitter) in enumerate(emitters)
         if emitter.photons <= 0
             error("Emitter photon count must be positive")
         end

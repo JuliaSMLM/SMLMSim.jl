@@ -42,15 +42,18 @@ SMLMSim applies localization uncertainty using the `apply_noise()` function, whi
 
 ```julia
 # Apply localization uncertainty to model with kinetic blinking
-smld_noisy = apply_noise(smld_model, 0.13)  # 0.13μm = 130nm PSF width
+smld_noisy = apply_noise(smld_model, 0.13; minphotons=50)  # 0.13μm = 130nm PSF width
 ```
 
 For 3D simulations, you specify the PSF width in each dimension:
 
 ```julia
 # Apply 3D localization uncertainty
-smld_noisy_3d = apply_noise(smld_model_3d, [0.13, 0.13, 0.39])  # [σx, σy, σz] in μm
+smld_noisy_3d = apply_noise(smld_model_3d, [0.13, 0.13, 0.39]; minphotons=50)  # [σx, σy, σz] in μm
 ```
+
+`minphotons` leaves out the records too dim to localize. Give it with `info.smld_model` of a static run, which holds frames
+of any brightness.
 
 Note that the axial (z) uncertainty is typically 2-3× larger than the lateral (x,y) uncertainty.
 

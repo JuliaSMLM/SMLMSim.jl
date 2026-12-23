@@ -77,6 +77,8 @@ _, info = simulate(params; pattern=pattern, molecule=molecule, camera=IdealCamer
 images, img_info = gen_images(info.smld_model, psf; camera=camera)
 ```
 
+`img_info.n_photons_total` counts the light of every molecule in the frames, that which misses the camera included.
+
 In a diffusion run the box is the sample, and a camera inside it is already lit from outside.
 
 ### Creating a Single Frame

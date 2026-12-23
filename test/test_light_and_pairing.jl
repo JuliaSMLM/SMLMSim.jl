@@ -60,6 +60,12 @@ end
     key(e) = (e.dataset, e.frame, e.track_id, e.photons)
     @test key.(noisy.emitters) == key.(bright) && length(bright) < length(model)
     @test info.n_localizations == length(noisy.emitters)
+    # and noise added to the model by hand needs, and takes, the threshold
+    @test key.(apply_noise(info.smld_model, 0.13; minphotons=50).emitters) == key.(noisy.emitters)
+    m3 = BasicSMLD([Emitter3DFit{Float64}(1.0, 1.0, 0.0, p, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0; track_id=1) for p in (2.0, 60.0)],
+                   IdealCamera(32, 32, 0.1), 1, 1)
+    @test [e.photons for e in apply_noise(m3, [0.13, 0.13, 0.39]; minphotons=50).emitters] == [60.0]
+    @test length(apply_noise(m3, [0.13, 0.13, 0.39]).emitters) == 2
     # a whole frame at exactly the threshold is localized: rounding does not decide
     params = StaticSMLMConfig(minphotons=100, nframes=1000, ndatasets=1, framerate=100.0)
     noisy, info = simulate(params; molecule=GenericFluor(γ, [-k_off k_off; 5.0 -5.0]), starting_conditions=start[1:100])

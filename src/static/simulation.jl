@@ -130,7 +130,7 @@ smld_noisy, info = simulate(params; starting_conditions=custom_emitters)
   otherwise `params.ndims`.
   Each zero `track_id` is an independent molecule, assigned an output id above the largest
   non-zero id in input order. Non-zero ids use their first record, in sorted id order, before
-  unlinked molecules; conflicting positions for a non-zero id warn once. Through 0.7.3 zero
+  unlinked molecules; conflicting positions for a non-zero id warn. Through 0.7.3 zero
   ids were collapsed into one molecule and conflicting positions were dropped silently.
 - Each `Line2D` or `Line3D` copy draws independent Poisson site counts and uniform positions
   from the endpoints. Through 0.7.3 copies reused the template's sampled sites.
@@ -310,10 +310,7 @@ function simulate(params::StaticSMLMConfig;
     end
 
     # The records bright enough to localize, with localization noise at the appropriate PSF scaling
-    detected = BasicSMLD(filter(e -> _reaches(e.photons, params.minphotons), smld_model.emitters),
-                         smld_model.camera, smld_model.n_frames, smld_model.n_datasets,
-                         smld_model.metadata)
-    smld_noisy = apply_noise(detected, σ_scaled)
+    smld_noisy = apply_noise(smld_model, σ_scaled; minphotons=params.minphotons)
 
     elapsed_s = (time_ns() - start_time) / 1e9
 

@@ -536,7 +536,7 @@ println("Simulation took $(info.elapsed_s) seconds")
 Generate kinetic blinking model from existing localization data.
 
 Each non-zero `track_id` uses its first record, in sorted id order. Repeated records with
-different positions warn once because later positions are dropped. Each zero id is an
+different positions warn because later positions are dropped. Each zero id is an
 independent molecule, processed afterward in input order and assigned an output id above
 the largest non-zero input id. Through 0.7.3 zero ids were collapsed into one molecule and
 conflicting linked positions were dropped silently. Static `simulate` uses these same rules.
@@ -590,10 +590,10 @@ Add localization uncertainty to emitter positions based on photon counts.
 # For example, from the output of kinetic_model()
 
 # For 2D emitters - add noise with 130nm PSF width
-smld_noisy = apply_noise(smld_model, 0.13)  # 0.13 μm = 130nm PSF width
+smld_noisy = apply_noise(smld_model, 0.13; minphotons=50)  # 0.13 μm = 130nm PSF width
 
 # For 3D emitters - specify PSF width in each dimension
-smld_noisy_3d = apply_noise(smld_model_3d, [0.13, 0.13, 0.39])  # [x, y, z] widths in μm
+smld_noisy_3d = apply_noise(smld_model_3d, [0.13, 0.13, 0.39]; minphotons=50)  # [x, y, z] widths in μm
 ```
 
 ### Image Generation
@@ -675,8 +675,8 @@ println("Total photons: $(info.n_photons_total)")
 support=Inf
 
 # 2. Real number: Use the square region of this half-width around each emitter
-# Faster, and drops the light beyond it: nothing for a Gaussian PSF at 5 times its width; 4% within
-# 1.0 μm for an Airy PSF of NA 1.4 at 0.67 μm
+# Faster, and drops the light beyond it: nothing for a Gaussian PSF at 5 times its width. An Airy PSF of
+# NA 1.4 at 0.67 μm loses 4% at 1.0 μm
 support=1.0  # 1.0 µm to each side of each emitter
 
 # 3. Tuple (xmin, xmax, ymin, ymax): Explicit region in microns

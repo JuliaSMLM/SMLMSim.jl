@@ -107,6 +107,8 @@ Through 0.7.3 the defaults were `dt` = 0.01 s and `r_react` = 0.01 μm, a step o
 0.08 of the rate of theory, and the two were bound 0.14 of the time instead of 0.80. They are now `dt` =
 0.001 s and `r_react` = 0.04 μm, a step of half of `r_react`. In 3D, `ndims = 3` with these defaults still warns; use
 `dt` = 0.00025 s. A finer step gives more records: `camera_exposure/dt` for each molecule in each frame.
+Without `γ` each record carries 1000 photons, so the new default step makes images ten times brighter than the old
+one, 100,000 photons per molecule in a 0.1 s frame; pass `γ`.
 
 Keep `d_dimer` larger than `r_react`. The partners of a broken pair start again `d_dimer` apart, or at
 `r_react` when that is larger. Starting at `r_react` itself about half of them are captured again in the first few steps,
