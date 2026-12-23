@@ -2152,7 +2152,7 @@ end
                                                   Dict{String,Any}("monomer_D" => Dict(1 => 0.0))))[1])
         @test count(l -> occursin("use pair_mobility = :min", string(l.message)), logs) == 1
         @test s.metadata["monomer_D"] == Dict(1 => 0.0) && all(e -> e.state == :dimer, s.emitters)
-        # update_system keeps its docstring (with moved_immobile) on the API page
+        # update_system keeps its docstring (with moved_immobile), on the Internals page
         @test occursin("moved_immobile::", string(@doc ID.update_system))
     end
 end

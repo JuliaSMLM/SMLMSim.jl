@@ -421,7 +421,7 @@ end
     convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, photons::Float64=1000.0, state::Symbol=:monomer)
 
 Convert regular emitters to diffusing emitters for use as starting conditions.
-Kept through 0.7.x; whether it stays public is decided for 0.8.0.
+Internal, and kept through 0.7.
 
 # Arguments
 - `emitters::Vector{<:AbstractEmitter}`: Vector of static emitters to convert
