@@ -705,9 +705,9 @@ end
         # changed randn's tail, so 1.10 is compared with its own recording. The counts (records, photons, dimer
         # records) are compared exactly, the sums of x and y at rtol 1e-12
         GOLD_MIXED, GOLD_DEFAULT = VERSION >= v"1.11-" ?
-            ((8000, 8290.741114555307, 8221.675396677627, 4000.0, 4528),
+            ((8000, 8290.677620143297, 8220.376086049677, 4000.0, 4528),
              (8000, 8364.505121561784, 8225.283785759631, 4000.0, 6166)) :
-            ((8000, 8199.687543023778, 8317.831718804875, 4000.0, 4692),
+            ((8000, 8217.86043510231, 8302.281502613783, 4000.0, 4700),
              (8000, 8364.505121561784, 8234.644066852656, 4000.0, 6166))
         matches_gold(r, g) = r[1] == g[1] && r[4] == g[4] && r[5] == g[5] &&
                              isapprox(r[2], g[2]; rtol=1e-12) &&
@@ -2005,7 +2005,8 @@ end
                 pb = DiffusionSMLMConfig(ndims=N, box_size=L, boundary="reflecting", d_dimer=d, r_react=rr, diff_monomer=0.3,
                                          diff_dimer=0.5 * L^2, diff_dimer_rot=0.5, k_off=0.0)
                 Random.seed!(trial)
-                out = ID.update_system(es, pb, 0.001; track_D=Dict(1 => 0.3, 2 => 0.3))
+                # (the monomers' own D, unused while bound, is small so that a small box does not cut the step in parts)
+                out = ID.update_system(es, pb, 0.001; track_D=Dict(1 => 1e-6, 2 => 1e-6))
                 p1, p2 = pos(out[1]), pos(out[2])
                 inside(p1, T, L) && inside(p2, T, L) || push!(fails, "$tg: bound outside")
                 # the proposed step, before the box rule: update_system draws the time of the break first,

@@ -81,6 +81,26 @@ end
     end
 end
 
+@testset "a molecule that starts outside the box meets others at once" begin
+    for b in ("reflecting", "periodic")
+        p = config(; boundary=b, D=0.0)
+        two = [emitter((b == "periodic" ? -0.5 : -0.49, 0.5), 1), emitter((0.5, 0.5), 2)]     # wrapped to 0.5, folded to 0.49
+        @test all(q -> q.state == :dimer, ID.update_system(two, p, p.dt))
+    end
+end
+
+@testset "a pair starts where its molecules touch" begin
+    # its center, weighted by the other's D, moves as if the two were free: no drift, whatever the two D are
+    Random.seed!(13)
+    p = config(; pair_mobility=:fixed, d_dimer=0.04)
+    p.diff_dimer = p.diff_dimer_rot = 0.0
+    D = Dict(1 => 0.3, 2 => 0.02)
+    two = [emitter((0.47, 0.5), 1), emitter((0.54, 0.5), 2)]
+    outs = filter(o -> o[1].state == :dimer, [ID.update_system(two, p, p.dt; track_D=D) for _ in 1:20_000])
+    along = [((o[1].x * 0.02 + o[2].x * 0.3) / 0.32) for o in outs]     # d_dimer = r_react: each stands where it touched
+    @test mean(along) ≈ (0.47 * 0.02 + 0.54 * 0.3) / 0.32 atol = 4.5 * std(along) / sqrt(length(along))
+end
+
 @testset "a long step does what many short ones do beside a wall" begin
     n = 20_000
     paired(m) = count(1:n) do _

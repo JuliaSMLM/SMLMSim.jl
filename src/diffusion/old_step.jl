@@ -4,6 +4,8 @@
 """
     can_dimerize(e1::AbstractDiffusingEmitter, e2::AbstractDiffusingEmitter, r_react::Float64, period=nothing)
 
+No longer used by `simulate`; removed in 0.8.0.
+
 Check if two emitters can form a dimer: both are monomers and their distance is below `r_react`. The
 distance is measured in Float64 from the stored coordinates, each axis's difference rounded once, to the
 minimum image when `period` is the box size of periodic boundaries (docs/src/diffusion/rules.md, Distance);
@@ -30,6 +32,8 @@ end
 """
     should_dissociate(e::AbstractDiffusingEmitter, k_off::Float64, dt::Float64)
 
+No longer used by `simulate`; removed in 0.8.0.
+
 Check if a dimer should dissociate based on stochastic rate.
 
 # Arguments
@@ -46,6 +50,8 @@ end
 
 """
     dissociate(e::DiffusingEmitter2D, emitters::Vector{<:AbstractDiffusingEmitter})
+
+No longer used by `simulate`; removed in 0.8.0.
 
 Create two new monomers from a dimer.
 
@@ -98,6 +104,8 @@ end
 """
     dissociate(e::DiffusingEmitter3D, emitters::Vector{<:AbstractDiffusingEmitter})
 
+No longer used by `simulate`; removed in 0.8.0.
+
 Create two new monomers from a 3D dimer.
 
 # Arguments
@@ -149,6 +157,8 @@ end
 """
     diffuse(e::DiffusingEmitter2D, diff_coef::Float64, dt::Float64)
 
+No longer used by `simulate`; removed in 0.8.0.
+
 Create a new emitter with updated position based on Brownian motion.
 
 # Arguments
@@ -181,6 +191,8 @@ end
 
 """
     diffuse(e::DiffusingEmitter3D, diff_coef::Float64, dt::Float64)
+
+No longer used by `simulate`; removed in 0.8.0.
 
 Create a new 3D emitter with updated position based on Brownian motion.
 
@@ -216,6 +228,8 @@ end
 """
     apply_boundary(e::AbstractDiffusingEmitter, box_size::Float64, boundary::String)
 
+No longer used by `simulate`; removed in 0.8.0.
+
 Throws an error: an emitter type without its own method has no boundary rule. Define
 `apply_boundary` for a new emitter type.
 """
@@ -225,6 +239,8 @@ end
 
 """
     apply_boundary(e::DiffusingEmitter2D, box_size::Float64, boundary::String)
+
+No longer used by `simulate`; removed in 0.8.0.
 
 Apply boundary conditions to a 2D emitter.
 
@@ -270,6 +286,8 @@ end
 
 """
     apply_boundary(e::DiffusingEmitter3D, box_size::Float64, boundary::String)
+
+No longer used by `simulate`; removed in 0.8.0.
 
 Apply boundary conditions to a 3D emitter.
 

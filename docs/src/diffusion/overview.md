@@ -92,7 +92,8 @@ the rate of diffusion theory (standard error in brackets):
 | 3D: rate / theory | 0.99 (0.005) | 1.00 (0.005) | 0.99 (0.01) | 0.99 (0.007) |
 
 The step is what one `dt` adds to the separation of two molecules, `sqrt(2*(D1 + D2)*dt)` on each axis (standard
-deviation). A step as long as the box is wide still gives 0.99 of the rate of theory.
+deviation). A step as long as the box is wide still gives 0.99 to 1.00 of the rate of theory. Such a step is followed in shorter
+parts, so it takes more time.
 
 A pair can break and its partners meet again within one step, any number of times. When a molecule meets several others in a
 step, it pairs with the first.
@@ -132,7 +133,7 @@ params = DiffusionSMLMConfig(density=1.0, r_react=r_react, k_off=k_off, k_bind=2
 
 Walls (`boundary = "reflecting"`) change the fraction bound a little: a molecule near one has less room within `r_react`, and a
 bond cannot reach through it. In a box 1 μm wide with `r_react` = 0.04 μm the first makes 0.491 of 0.500, and a bond of
-0.05 μm makes that 0.485. Neither changes with `dt`, and both shrink as the box grows.
+0.05 μm makes that 0.485 to 0.489. Neither changes with `dt`, and both shrink as the box grows.
 
 For molecules that never pair, set `r_react = 0`; pairs given at the start stay until they break.
 

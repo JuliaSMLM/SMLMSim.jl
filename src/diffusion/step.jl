@@ -438,7 +438,7 @@ end
 
 # The molecule `i` is free from the time `t`: draw where it ends the step
 function _set_free!(s::StepState{N}, i::Int, t::Float64, params, dt::Float64) where {N}
-    p, σ = _pos(s.e[i]), sqrt(2 * (s.D[i] * (dt - t)))
+    p, σ = _into_box(_pos(s.e[i]), params), sqrt(2 * (s.D[i] * (dt - t)))      # a molecule can start outside
     q = ntuple(k -> p[k] + σ * randn(), Val(N))
     s.p[i], s.q[i] = p, q
     isempty(s.known[i]) || (s.known[i] = similar(s.known[i], 0))
@@ -482,8 +482,14 @@ function _take_event!(s::StepState, ev::PairEvent, rule::PairingRule, params, dt
     s.gen[j] += 1
     if ev.kind === :forms
         a, b = _into_box(_at_time!(s, i, t, dt), params), _into_box(_at_time!(s, j, t, dt), params)
+        v = _dispv(a, b, _period(params))
+        far = 1 - params.r_react / _len(v)
+        if far > 0      # a first touch: the time was drawn knowing that they touch, the places were not
+            g = s.D[i] / (s.D[i] + s.D[j])
+            a, b = _into_box(a .+ (g * far) .* v, params), _into_box(b .- ((1 - g) * far) .* v, params)
+        end
         e1, e2 = _put(s.e[i], a, params.box_size), _put(s.e[j], b, params.box_size)
-        s.e[i], s.e[j] = _place_pair(e1, e2, _anchor(params, e1, e2, s.D[i], s.D[j]), _dispv(a, b, _period(params)), params)
+        s.e[i], s.e[j] = _place_pair(e1, e2, _anchor(params, e1, e2, s.D[i], s.D[j]), v, params)
         _set_bound!(s, i, j, t, params, dt)
         return nothing
     end
@@ -501,7 +507,8 @@ function _take_event!(s::StepState, ev::PairEvent, rule::PairingRule, params, dt
     return nothing
 end
 
-# The step itself, compiled for the pairing rule and the dimension. `partner` holds each molecule's partner's index
+# The step itself, but for the timestamps, compiled for the pairing rule and the dimension. `partner` holds the index of each
+# molecule's partner, and holds it after the step
 function _advance(e::Vector{E}, partner::Vector{Int}, D::Vector{Float64}, rule::PairingRule, params, dt::Float64,
                   unfit, ::NTuple{N,Float64}) where {E,N}
     n = length(e)
@@ -527,7 +534,16 @@ function _advance(e::Vector{E}, partner::Vector{Int}, D::Vector{Float64}, rule::
             _move_bound!(s, i, partner[i], dt, params)
         end
     end
-    return E[restamp(s.e[i]; timestamp=e[i].timestamp + dt) for i in 1:n]
+    return s.e
+end
+
+# Into how many equal parts a step is cut, so that the separation of two molecules changes by at most an eighth of the box in
+# one, on each axis (standard deviation). The motion has no memory, so the result is the same process; in a longer part no two
+# molecules could be told to be too far apart to meet. At most 1000 parts: beyond that only the time it takes grows
+function _parts(D::Vector{Float64}, box::Float64, dt::Float64)
+    length(D) > 1 || return 1
+    x = 2 * (sum(partialsort(D, 1:2; rev=true)) * dt) / (box / 8)^2
+    return x > 1 ? ceil(Int, min(x, 1000.0)) : 1
 end
 
 """
@@ -569,7 +585,12 @@ function update_system(emitters::Vector{<:AbstractDiffusingEmitter}, params::Dif
     end
     D = Float64[track_D === nothing ? params.diff_monomer : get(track_D, e.track_id, params.diff_monomer)
                 for e in emitters]
-    out = _advance(emitters, partner, D, _pairing_rule(params), params, dt, split_unfit, _pos(first(emitters)))
+    parts = params.r_react > 0 ? _parts(D, params.box_size, dt) : 1
+    out = emitters
+    for _ in 1:parts
+        out = _advance(out, partner, D, _pairing_rule(params), params, dt / parts, split_unfit, _pos(first(emitters)))
+    end
+    out = [restamp(o; timestamp=e.timestamp + dt) for (o, e) in zip(out, emitters)]
     if moved_immobile !== nothing && params.pair_mobility == :fixed
         # one that starts outside the box is put into it, which is not a move
         home(e) = _coords(_put(e, _into_box(_pos(e), params), params.box_size))

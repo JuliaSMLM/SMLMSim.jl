@@ -7,6 +7,8 @@ and when a run continues from an earlier one. The code cites them by section, an
 
 Within a step molecules move freely from event to event. An event is a pair that forms or a pair that breaks; events are
 taken in the order of their times, and the molecules of each go on from there for the rest of the step.
+- A step that changes the separation of two molecules by more than an eighth of the box on an axis (standard deviation) is
+  cut into equal parts, at most 1000, and each part is taken as a step of its own. The process is the same.
 - Two free molecules pair at the first time their paths come within `r_react` (`k_bind = Inf`), or at the rate `k_bind`
   while they are within it.
 - Each molecule has one path: Brownian motion between where it is and where it ends the step, with the points between drawn
