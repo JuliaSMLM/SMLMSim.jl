@@ -40,7 +40,7 @@ diff_params = DiffusionSMLMConfig(
     dt = 0.01,               # s simulation timestep
     t_max = 10.0,            # s total simulation time
     camera_framerate = 10.0, # 10 fps (100ms per frame)
-    camera_exposure = 0.1    # 100ms exposure integrates 100 timesteps per frame
+    camera_exposure = 0.1    # 100ms exposure integrates 10 timesteps per frame
 )
 smld_diff, diff_info = simulate(diff_params)          # returns (BasicSMLD, SimInfo)
 println("Diffusion: simulated $(diff_params.t_max) s -> $(smld_diff.n_frames) frames.")

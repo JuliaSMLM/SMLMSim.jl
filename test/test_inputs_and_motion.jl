@@ -53,7 +53,7 @@ end
     m1, m2 = ID._move_pair(a, b, (0.5, 0.5), (1.75, 0.0), 3.5, p)
     @test [m1.x, m2.x] ≈ [0.75, 0.25]
     Random.seed!(1)
-    p = DiffusionSMLMConfig(box_size=1.0, diff_monomer=10.0, dt=0.1, r_react=1e-6,
+    p = DiffusionSMLMConfig(box_size=1.0, diff_monomer=10.0, dt=0.1, r_react=0.0,
                             boundary="reflecting", t_max=2.0)
     x = [e.x for e in simulate(p; override_count=200)[1].emitters]
     @test count(v -> v in (0.0, 1.0), x) == 0

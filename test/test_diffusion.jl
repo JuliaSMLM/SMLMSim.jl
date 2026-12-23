@@ -705,9 +705,10 @@ end
         # changed randn's tail, so 1.10 is compared with its own recording. The counts (records, photons, dimer
         # records) are compared exactly, the sums of x and y at rtol 1e-12
         GOLD_MIXED, GOLD_DEFAULT = VERSION >= v"1.11-" ?
-            ((8000, 8374.481851760993, 8229.847863219211, 4000.0, 4176),
-             (8000, 8493.230583232282, 8011.1960411370055, 4000.0, 6006)) : ((8000, 8322.972630391258, 8259.709915324056, 4000.0, 4160),
-             (8000, 8493.285975809857, 8010.775320486373, 4000.0, 6006))
+            ((8000, 8290.741114555307, 8221.675396677627, 4000.0, 4528),
+             (8000, 8364.505121561784, 8225.283785759631, 4000.0, 6166)) :
+            ((8000, 8199.687543023778, 8317.831718804875, 4000.0, 4692),
+             (8000, 8364.505121561784, 8234.644066852656, 4000.0, 6166))
         matches_gold(r, g) = r[1] == g[1] && r[4] == g[4] && r[5] == g[5] &&
                              isapprox(r[2], g[2]; rtol=1e-12) &&
                                  isapprox(r[3], g[3]; rtol=1e-12)
@@ -1639,7 +1640,7 @@ end
         @test all(e -> e.state == :dimer && inbox(e, 3e38), o)
         @test isempty(fails)
         isempty(fails) || foreach(println, first(fails, 10))
-        # formation allocates nothing beyond a step in which nothing forms, but for the list of events (warmed; two
+        # formation allocates nothing beyond a step in which nothing forms, but for the lists of events and path points (warmed; two
         # monomers, mobile or with track 1 immobile)
         step_allocs(es, prm, tD) = @allocated ID.update_system(es, prm, 0.001; track_D=tD)
         for nd in (2, 3), T in (Float32, Float64), bnd in ("periodic", "reflecting"), pm_ in (:fixed, :min),
@@ -1649,7 +1650,7 @@ end
             forming = [f(T, (0.5, 0.5, 0.5), 1, nd), f(T, (0.52, 0.5, 0.5), 2, nd)]
             apart = [f(T, (0.5, 0.5, 0.5), 1, nd), f(T, (0.8, 0.5, 0.5), 2, nd)]
             step_allocs(forming, prm, tD); step_allocs(apart, prm, tD)
-            @test step_allocs(forming, prm, tD) <= step_allocs(apart, prm, tD) + 1024
+            @test step_allocs(forming, prm, tD) <= step_allocs(apart, prm, tD) + 2048
         end
 
         # Under :fixed a split closer than r_react spreads both partners about their midpoint, moving an immobile

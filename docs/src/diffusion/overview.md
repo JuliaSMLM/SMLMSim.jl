@@ -79,23 +79,23 @@ rate; `gamma` is an ignored keyword.
 ### How Often Molecules Pair
 
 Two monomers pair when they come within `r_react` of each other, at any time, not only at the end of a step. A step
-draws where each molecule ends; whether the paths of two of them met on the way is then drawn from the exact law of
-Brownian motion between two known ends. So `dt` sets how often positions are recorded, and not how many pairs form.
-Two molecules in a periodic box 1 μm wide find each other at the rate of diffusion theory, to within the standard error
-in brackets:
+draws where each molecule ends. Where it was on the way is then drawn from Brownian motion between the two known ends, as
+finely as needed to tell whether two paths met. Every molecule has one path, folded at the walls of a reflecting box or
+wrapped in a periodic one, and all others meet that same path. So `dt` sets how often positions are recorded, and not
+how many pairs form. In one step in 3D the chance that two molecules meet agrees with the exact formula within the statistical error,
+0.03% to 0.3%, at steps from 0.25 to 12.6 times `r_react`. In a periodic box 1 μm wide two molecules find each other at this share of
+the rate of diffusion theory (standard error in brackets):
 
 | Step / `r_react` | 0.5 | 2 | 6.3 (the defaults) | 12.6 |
 |:--|--:|--:|--:|--:|
-| 2D: rate / theory | 1.00 (0.01) | 1.00 (0.01) | 1.01 (0.01) | 1.00 (0.01) |
-| 3D: rate / theory | 0.99 (0.01) | 1.00 (0.01) | 0.96 (0.03) | 0.97 (0.03) |
+| 2D: rate / theory | 1.00 (0.01) | 1.00 (0.002) | 1.00 (0.005) | 1.00 (0.005) |
+| 3D: rate / theory | 0.99 (0.005) | 1.00 (0.005) | 0.99 (0.01) | 0.99 (0.007) |
 
 The step is what one `dt` adds to the separation of two molecules, `sqrt(2*(D1 + D2)*dt)` on each axis (standard
-deviation). It must be short against the box, because only the nearest copy of a molecule is tested across a periodic edge:
-at a quarter of the box about 4% of the encounters are missed, at half of it a third. `simulate` warns above an eighth
-of the box and names the `dt` that meets it.
+deviation). A step as long as the box is wide still gives 0.99 of the rate of theory.
 
-A pair can break and its partners meet again within one step, any number of times. In a crowd each two molecules are tested
-as if they were alone, and the first to meet pair.
+A pair can break and its partners meet again within one step, any number of times. When a molecule meets several others in a
+step, it pairs with the first.
 
 **Through 0.7.3** molecules paired only if a step ended with them within `r_react`. At the default settings two
 molecules met at 0.08 of the rate of theory, and in a box 1 μm wide they were bound 0.14 of the time instead of 0.80. A run
@@ -105,8 +105,8 @@ another order. `simulate` has no setting for the old rule.
 ### How Many Are Bound: Two Models
 
 **Pairing at the first touch**, the default, is the limit of a reaction much faster than diffusion. The partners of a
-broken pair start `d_dimer` apart and often meet again soon. In 2D, in a periodic box of area `S`, the mean time until they
-do is close to `S*log(d_dimer/r_react)/(2π*D) - (d_dimer^2 - r_react^2)/(4D)` with `D` the sum of the two diffusion
+broken pair start `d_dimer` apart and often meet again soon. In 2D, in a periodic box of area `S`, the mean time `T` until
+they do is close to `S*log(d_dimer/r_react)/(2π*D) - (d_dimer^2 - r_react^2)/(4D)` with `D` the sum of the two diffusion
 coefficients, and two molecules are bound `1/(1 + k_off*T)` of the time. The fraction bound therefore changes with the
 diffusion coefficients and with `d_dimer`.
 
@@ -114,8 +114,9 @@ Keep `d_dimer` larger than `r_react` in this model. Otherwise the partners start
 so pairs hardly ever come apart, whatever `k_off` is. `simulate` warns.
 
 **A binding rate**, `k_bind`: two molecules within `r_react` pair at the rate `k_bind`, and the partners of a broken pair start
-at a random separation within `r_react`. Each move then has its reverse, as at chemical equilibrium (detailed balance),
-and the fraction bound does not depend on the diffusion coefficients, `d_dimer` or `dt`. It follows from
+along the bond, as far apart as two molecules placed at random within `r_react`. Each move then has its reverse, as at
+chemical equilibrium (detailed balance), and in a periodic box the fraction bound does not depend on the diffusion
+coefficients, `d_dimer` or `dt`, as long as at least one of two molecules moves. It follows from
 
 `K = k_bind * A / k_off`, with `A = π*r_react^2` in 2D and `4/3*π*r_react^3` in 3D.
 
@@ -129,8 +130,9 @@ r_react, k_off = 0.01, 0.2
 params = DiffusionSMLMConfig(density=1.0, r_react=r_react, k_off=k_off, k_bind=2 * k_off / (π * r_react^2))
 ```
 
-Walls (`boundary = "reflecting"`) leave less room within `r_react` of a molecule near them, which lowers the fraction bound
-a little: 0.48 for 0.50 in a box 1 μm wide with `r_react` = 0.04 μm, 0.496 in one 2 μm wide.
+Walls (`boundary = "reflecting"`) change the fraction bound a little: a molecule near one has less room within `r_react`, and a
+bond cannot reach through it. In a box 1 μm wide with `r_react` = 0.04 μm the first makes 0.491 of 0.500, and a bond of
+0.05 μm makes that 0.485. Neither changes with `dt`, and both shrink as the box grows.
 
 For molecules that never pair, set `r_react = 0`; pairs given at the start stay until they break.
 
@@ -235,7 +237,7 @@ midpoint and a bound pair moves with `diff_dimer` and rotates with `diff_dimer_r
 is immobile (a D = 0 population); `simulate` warns once per run when a step moves an immobile member,
 recorded by the camera or not, and `pair_mobility = :min` keeps such a pair in place.
 
-With a finite `k_bind`, the partners of a broken pair start at a random separation within `r_react`: about the pair's midpoint, or, under `:min`, from the partner that does not move. The rest of this paragraph is about `k_bind = Inf`. On dissociation the partners are placed at least `r_react` apart along the pair axis (the minimum-image distance under periodic boundaries), so a pair does not re-form at once only because `d_dimer < r_react`; a mobile partner can still diffuse back and re-form (geminate re-encounter). Under `pair_mobility = :min` an immobile partner stays put and the other is placed from it, mirrored across it on each axis it would leave a reflecting box. Otherwise, including every pair under `:fixed`, both partners move apart about their midpoint, shifted inward just enough to fit a reflecting box or wrapped under periodic boundaries; under `:fixed` this moves an immobile partner, and `simulate` counts it toward its one warning per run. Partners already `r_react` or more apart (by minimum image, computed in Float64 from their stored coordinates) keep their positions. That is every pair bound at `d_dimer` when `d_dimer` exceeds `r_react` by more than coordinate rounding and the box is at least `2·d_dimer`; in a smaller box a pair can be closer than `d_dimer` (a reflecting anchored formation that kept its separation, or a periodic bond whose minimum image is shorter), and one closer than `r_react` moves at the split.
+With a finite `k_bind`, the partners of a broken pair start along the bond at a random distance within `r_react`: about the pair's midpoint, or, under `:min`, from the partner that does not move. The rest of this paragraph is about `k_bind = Inf`. On dissociation the partners are placed at least `r_react` apart along the pair axis (the minimum-image distance under periodic boundaries), so a pair does not re-form at once only because `d_dimer < r_react`; a mobile partner can still diffuse back and re-form (geminate re-encounter). Under `pair_mobility = :min` an immobile partner stays put and the other is placed from it, mirrored across it on each axis it would leave a reflecting box. Otherwise, including every pair under `:fixed`, both partners move apart about their midpoint, shifted inward just enough to fit a reflecting box or wrapped under periodic boundaries; under `:fixed` this moves an immobile partner, and `simulate` counts it toward its one warning per run. Partners already `r_react` or more apart (by minimum image, computed in Float64 from their stored coordinates) keep their positions. That is every pair bound at `d_dimer` when `d_dimer` exceeds `r_react` by more than coordinate rounding and the box is at least `2·d_dimer`; in a smaller box a pair can be closer than `d_dimer` (a reflecting anchored formation that kept its separation, or a periodic bond whose minimum image is shorter), and one closer than `r_react` moves at the split.
 The one exception to "an immobile partner stays put" under `:min`: when both partners are immobile, the one with the higher `track_id` is moved, because a pair closer than `r_react` must be separated to `r_react` and neither partner could otherwise ever move apart. When the placement cannot fit along the pair's axis (placed from an immobile partner, some axis fits neither way, possible only when `box_size` is under twice the separation; about their midpoint, some component of the separation along the axis exceeds `box_size`, or `box_size/2` under periodic boundaries), the partners stay where they are (the 0.7.1 behaviour), and `simulate` warns once per run. The separation is `r_react` plus a margin that survives rounding to the coordinate type. Each clause of pair placement, dissociation and continuation is stated in [Placement and Continuation Rules](rules.md).
 
 
@@ -306,7 +308,7 @@ fig
 `analyze_dimer_lifetime(smld)` returns the censored maximum-likelihood mean lifetime in seconds:
 `τ̂ = total bound time (unfinished intervals included) / number of observed breaks`.
 It is the lifetime of what the records show. Partners that break and meet again before the next record count as one
-unbroken interval, so where that happens the result is longer than `1/k_off`: 1.2 times at the default settings with a
+unbroken interval, and a break is seen only at the next record, so the result is longer than `1/k_off`: 1.2 times at the default settings with a
 record in every step, 3.3 times with `r_react` = 0.04 μm.
 
 A bound interval starts at its first `:dimer` record. It ends at the first following

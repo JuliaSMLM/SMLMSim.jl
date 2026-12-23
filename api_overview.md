@@ -104,9 +104,9 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
 end
 ```
 
-Two monomers pair when their paths come within `r_react`, at any time within a step, so `dt` does not decide how often they pair (through 0.7.3 it did: at the defaults molecules met at 0.08 of the rate of diffusion theory). `simulate` warns when one step of a pair's separation, `sqrt(2*(D1 + D2)*dt)` on each axis, is more than an eighth of `box_size`, and when `d_dimer <= r_react` with `k_bind = Inf`, where pairs hardly ever come apart.
+Two monomers pair when their paths come within `r_react`, at any time within a step, so `dt` does not decide how often they pair (through 0.7.3 it did: at the defaults molecules met at 0.08 of the rate of diffusion theory). `simulate` warns when `d_dimer <= r_react` with `k_bind = Inf`, where pairs hardly ever come apart.
 
-With a finite `k_bind`, two monomers within `r_react` pair at that rate and the partners of a broken pair start at a random separation within `r_react` (detailed balance). The fraction bound then follows from `K = k_bind * A / k_off`, `A` the area or volume within `r_react`: `K/(K + S)` for two molecules in a box of area `S`, whatever the diffusion coefficients, `d_dimer` and `dt`.
+With a finite `k_bind`, two monomers within `r_react` pair at that rate and the partners of a broken pair start along the bond, at a random distance within `r_react` (detailed balance). The fraction bound then follows from `K = k_bind * A / k_off`, `A` the area or volume within `r_react`: `K/(K + S)` for two molecules in a box of area `S`, whatever the diffusion coefficients, `d_dimer` and `dt`.
 
 camera_exposure and 1/camera_framerate should be integer multiples of dt (otherwise `simulate` rounds to the nearest step count and warns). The `γ` passed to `simulate` is the emission rate in photons/s; each of the n_sub = camera_exposure/dt records in a frame carries γ·dt. The deprecated `photons` keyword (removed in 0.8.0) is photons per record, equal to `γ = photons/dt`; without either, records carry 1000 photons.
 

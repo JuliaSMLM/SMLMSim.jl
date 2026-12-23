@@ -8,10 +8,14 @@ and when a run continues from an earlier one. The code cites them by section, an
 Within a step molecules move freely from event to event. An event is a pair that forms or a pair that breaks; events are
 taken in the order of their times, and the molecules of each go on from there for the rest of the step.
 - Two free molecules pair at the first time their paths come within `r_react` (`k_bind = Inf`), or at the rate `k_bind`
-  while they are within it. Given both ends of the step, the path of their separation is a Brownian bridge, and its first
-  touch is drawn from the law of that bridge, not checked at the ends.
-- Each two molecules are tested as if alone, to the nearest copy under periodic boundaries, and without the walls of a
-  reflecting box, which are applied at the end of the step.
+  while they are within it.
+- Each molecule has one path: Brownian motion between where it is and where it ends the step, with the points between drawn
+  when they are needed and then kept. All tests of a molecule see the same path.
+- A pair is tested by halving the time as long as the two paths can come within `r_react` (but for a chance below 1e-6). For a
+  first touch the halving ends when the path is short against `r_react` (a spread of a quarter of it), and the touch and
+  its time are drawn as for a flat wall. For a binding rate it ends when a pair would form in the time left once or less,
+  and the chances to pair are drawn one by one.
+- Distances are taken in the box: to the nearest copy under periodic boundaries, and folded off the walls of a reflecting box.
 - A pair breaks at the rate `k_off`, after at least a millionth of the step, which bounds the number of events.
 - With `r_react = 0` no pair forms.
 - The molecules keep their order in the output.
@@ -127,9 +131,9 @@ The construction cannot fit when its fit test fails:
 
 **Under `:fixed`**, a split that moves an immobile member counts toward the one warning per run above.
 
-**With a finite `k_bind`** none of the above applies. The partners start at a separation drawn uniformly from the disk (2D)
-or ball (3D) of radius `r_react`, about the pair's midpoint, or from the partner that stays under `:min`, then wrapped or
-folded into the box.
+**With a finite `k_bind`** none of the above applies. The partners start along the bond, at the distance of a point drawn uniformly
+from the disk (2D) or ball (3D) of radius `r_react`, about the pair's midpoint, or from the partner that stays under
+`:min`, then wrapped or folded into the box.
 
 ### Definitions
 

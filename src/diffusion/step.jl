@@ -264,8 +264,7 @@ end
 # (docs/src/diffusion/rules.md, A bound pair and the box), in Float64 from the stored
 # coordinates and the partner's minimum image, oriented along the Float64 displacement `v`
 # from `e1` to `e2`, each end converted to the coordinate type once: an anchored pair keeps
-# the anchor at its stored position and places the other partner `d_dimer` from it along the
-# axis to its minimum image, or leaves it where it was when that cannot fit; a mobile pair
+# the anchor at its stored position and places the other partner `d_dimer` from it along `v`, or leaves it where it was when that cannot fit; a mobile pair
 # is placed `d_dimer/2` either side of the midpoint, each end wrapped into the box under
 # periodic boundaries, or in a reflecting box with an end outside moved to its midpoint
 # shifted inward just enough (each end reflected on its own when it cannot fit). Internal.
@@ -278,7 +277,7 @@ function _place_pair(e1::E, e2::E, anchor::Union{Nothing,Int}, v::NTuple{N,Float
     if anchor !== nothing
         fixed, mover = anchor == e1.track_id ? (e1, e2) : (e2, e1)
         a = _pos(fixed)
-        u = _dir(_dispv(a, _pos(mover), _period(params)))
+        u = _dir(anchor == e1.track_id ? v : .-v)
         ok, q = _place_from(a, u, params.d_dimer, box, reflecting, T)
         p = ok ? q : _coords(mover)
         return anchor == e1.track_id ? (_at(d1, _coords(e1)), _at(d2, p)) :
@@ -322,99 +321,141 @@ end
 _put(e::AbstractDiffusingEmitter, q::NTuple{N,Float64}, box::Float64) where {N} =
     _at(e, map(x -> _inbox(typeof(e.x), x, box), q))
 
-# One step in continuous time. Molecules move freely from event to event; an event is a pair that forms, where the paths of
-# two free molecules meet (pairing.jl), or a pair that breaks. Events are taken in the order of their times, and the
-# molecules of each go on from there. Three molecules are treated two at a time: each two paths are tested as if alone.
+# One step in continuous time. Molecules move freely from event to event; an event is a pair that forms, where two paths
+# meet (pairing.jl), or a pair that breaks. Events are taken in the order of their times, and the molecules of each go on
+# from there.
 
-# At the time `t` of a step the molecules `i` and `j` meet at the points `p1` and `p2`, `w` apart, and form a pair, or, when
-# `breaks`, their pair breaks (the points are then not used). An event holds only while neither molecule has been in
-# another one: `gi` and `gj` are their counts of events. Internal.
-struct PairEvent{N}
+# At the time `t` of a step the molecules `i` and `j` pair (`:forms`), their pair breaks (`:breaks`), or the test whether
+# they pair goes on from there (`:look`), having stopped at an earlier event of one of them. An event holds only while
+# neither molecule has been in another one: `gi` and `gj` are their counts of events. Internal.
+struct PairEvent
     t::Float64
-    breaks::Bool
+    kind::Symbol
     i::Int
     j::Int
     gi::Int
     gj::Int
-    p1::NTuple{N,Float64}
-    p2::NTuple{N,Float64}
-    w::NTuple{N,Float64}
 end
 
 # The molecules during one step. For each: `e`, as it was at the time `t0` of its last event; `D`, its monomer diffusion
-# coefficient; `partner`, the index of its partner if bound, else 0; `gen`, its count of events; and if it is free, `p`,
-# where it was at `t0`, `q`, where it ends the step, not yet put into the box, and `reach`, how far from `p` it can get
-# on the way, but for a chance below 1e-6, plus half of r_react. `events` are those to come, the next one last. Internal.
+# coefficient; `partner`, the index of its partner if bound, else 0; `gen`, its count of events; and if it is free its path,
+# not put into the box: `p`, where it was at `t0`, `q`, where it ends the step, `known`, the points between drawn so far,
+# in the order of time, and `reach`, how far from `p` it can get (but for a chance below 1e-6) plus half of r_react.
+# `next` is the time of the first pairing found for it so far. `events` are those to come, the next one last. Internal.
 struct StepState{N,E}
     e::Vector{E}
     D::Vector{Float64}
     t0::Vector{Float64}
     p::Vector{NTuple{N,Float64}}
     q::Vector{NTuple{N,Float64}}
+    known::Vector{Vector{Tuple{Float64,NTuple{N,Float64}}}}
     reach::Vector{Float64}
+    next::Vector{Float64}
     partner::Vector{Int}
     gen::Vector{Int}
-    events::Vector{PairEvent{N}}
+    events::Vector{PairEvent}
 end
 
-_push_event!(s::StepState, ev::PairEvent) =
+# (behind those of the same time, so that a `:look` comes after the event it stopped at)
+function _push_event!(s::StepState, t::Float64, kind::Symbol, i::Int, j::Int)
+    ev = PairEvent(t, kind, i, j, s.gen[i], s.gen[j])
     insert!(s.events, searchsortedfirst(s.events, ev; by=x -> -x.t), ev)
+    return nothing
+end
 
 # A point at the time f (0 to 1) of a Brownian path from p to q whose variance is v on each axis
 _on_path(p::NTuple{N,Float64}, q::NTuple{N,Float64}, f::Float64, v::Float64) where {N} =
     ntuple(k -> p[k] + f * (q[k] - p[k]) + sqrt(v * f * (1 - f)) * randn(), Val(N))
 
-# Where the free molecule `i` is at the time `t` of a step of length `dt`
-function _free_at(s::StepState, i::Int, t::Float64, dt::Float64)
-    p, left = s.p[i], dt - s.t0[i]
-    return t == s.t0[i] ? p : _on_path(p, s.q[i], (t - s.t0[i]) / left, 2 * s.D[i] * left)
+# Where the path of the free molecule `i` is at the time `t` of a step of length `dt`, drawn between its neighbors in time
+# and kept
+function _at_time!(s::StepState, i::Int, t::Float64, dt::Float64)
+    (t <= s.t0[i] || s.D[i] == 0) && return s.p[i]
+    t >= dt && return s.q[i]
+    known = s.known[i]
+    n = searchsortedfirst(known, (t, s.p[i]); by=first)
+    n <= length(known) && known[n][1] == t && return known[n][2]
+    ta, a = n == 1 ? (s.t0[i], s.p[i]) : known[n-1]
+    tb, b = n > length(known) ? (dt, s.q[i]) : known[n]
+    x = _on_path(a, b, (t - ta) / (tb - ta), 2 * (s.D[i] * (tb - ta)))
+    isempty(known) && (known = s.known[i] = sizehint!(similar(known, 0), 16))    # the empty list is shared
+    insert!(known, n, (t, x))
+    return x
 end
 
-# Whether the free molecules `i` and `j` start too far apart to meet: a quick test that leaves out nearly all pairs
-function _far_apart(s::StepState, i::Int, j::Int, L::Union{Nothing,Float64})
-    v = s.p[j] .- s.p[i]
-    L === nothing || (v = v .- L .* round.(v ./ L))
-    return sum(abs2, v) > (s.reach[i] + s.reach[j])^2
+# Whether the free molecules `i` and `j` start too far apart to meet: a quick test that leaves out nearly all pairs. The
+# margin covers the rounding of the difference
+function _far_apart(s::StepState, i::Int, j::Int, params)
+    v, L = s.p[j] .- s.p[i], params.box_size
+    params.boundary == "reflecting" || (v = v .- L .* round.(v ./ L))
+    return sum(abs2, v) > (s.reach[i] + s.reach[j] + 1e-12 * L)^2
 end
 
-# Test whether the free molecules `i` and `j` pair in what remains of the step. Only the nearest copy of the partner is
-# tested, so a step must be short against a periodic box
-function _test_pair!(s::StepState{N}, rule::PairingRule, i::Int, j::Int, params, dt::Float64) where {N}
-    _far_apart(s, i, j, _period(params)) && return nothing
-    t0, D1, D2 = max(s.t0[i], s.t0[j]), s.D[i], s.D[j]
-    a, b, τ, D = _free_at(s, i, t0, dt), _free_at(s, j, t0, dt), dt - t0, D1 + D2
-    v0 = _dispv(a, b, _period(params))
-    v1 = v0 .+ (s.q[j] .- b) .- (s.q[i] .- a)
-    t, w = _meet(rule, v0, v1, τ, D, params.r_react)
-    isfinite(t) || return nothing
-    if t > 0 && D > 0
-        # the center, weighted so that it moves independently of the separation, on a path of its own
-        g = D1 / D
-        c = _on_path(a .+ g .* v0, s.q[i] .+ g .* v1, t / τ, 2 * g * D2 * τ)
-        a, b = c .- g .* w, c .+ (1 - g) .* w
+# Test whether the free molecules `i` and `j` pair between the time `t` and the end of the step, or, if one of them has an
+# earlier pairing in view, until then
+function _test_pair!(s::StepState, rule::PairingRule, i::Int, j::Int, t::Float64, params, dt::Float64)
+    _far_apart(s, i, j, params) && return nothing
+    stop = min(s.next[i] > t ? s.next[i] : Inf, s.next[j] > t ? s.next[j] : Inf)
+    a, b = _at_time!(s, i, t, dt), _at_time!(s, j, t, dt)
+    tp, forms = _first_pairing!(s, rule, i, j, t, dt, a, b, s.q[i], s.q[j], stop, params, dt)
+    if forms
+        s.next[i], s.next[j] = min(stop, tp), min(stop, tp)
+        _push_event!(s, tp, :forms, i, j)
+    elseif isfinite(tp)
+        _push_event!(s, tp, :look, i, j)
     end
-    _push_event!(s, PairEvent{N}(t0 + t, false, i, j, s.gen[i], s.gen[j], a, b, w))
     return nothing
+end
+
+# Whether the molecules `i` and `j`, at a and b at the time t0 and at a1 and b1 at t1, pair between: `(t, true)` when they do
+# at the time t, `(Inf, false)` when not, and `(t, false)` when the test stopped at the time t, at or after `stop`
+function _first_pairing!(s::StepState, rule::PairingRule, i::Int, j::Int, t0::Float64, t1::Float64, a, b, a1, b1,
+                         stop::Float64, params, dt::Float64)
+    R, τ, D1, D2 = params.r_react, t1 - t0, s.D[i], s.D[j]
+    d0, d1 = _distance(a, b, params), _distance(a1, b1, params)
+    v = 2 * ((D1 + D2) * τ)
+    # how far the distance can change on straight lines, and off them. Off the walls it changes no more than the
+    # separation of the two paths, but a wall can turn one path back and not the other
+    if params.boundary == "reflecting"
+        move = _len(a1 .- a) + _len(b1 .- b)
+        off = STRAY * (sqrt(2 * (D1 * τ)) + sqrt(2 * (D2 * τ)))
+    else
+        move = _len((b1 .- b) .- (a1 .- a))
+        off = STRAY * sqrt(v)
+    end
+    (d0 + d1 - move) / 2 - R > off && return Inf, false
+    t0 >= stop && return t0, false
+    tm = t0 + τ / 2
+    if _short(rule, t0, t1, v, move, R) || !(t0 < tm < t1) || !isfinite(v)
+        t = _try!(s, rule, i, j, t0, t1, d0, d1, v, params, dt)
+        return t, isfinite(t)
+    end
+    am, bm = _at_time!(s, i, tm, dt), _at_time!(s, j, tm, dt)
+    t, forms = _first_pairing!(s, rule, i, j, t0, tm, a, b, am, bm, stop, params, dt)
+    isfinite(t) && return t, forms
+    return _first_pairing!(s, rule, i, j, tm, t1, am, bm, a1, b1, stop, params, dt)
 end
 
 # The molecule `i` is free from the time `t`: draw where it ends the step
 function _set_free!(s::StepState{N}, i::Int, t::Float64, params, dt::Float64) where {N}
-    p, σ = _pos(s.e[i]), sqrt(2 * s.D[i] * (dt - t))
+    p, σ = _pos(s.e[i]), sqrt(2 * (s.D[i] * (dt - t)))
     q = ntuple(k -> p[k] + σ * randn(), Val(N))
     s.p[i], s.q[i] = p, q
-    s.reach[i] = _len(q .- p) + sqrt(7) * σ + params.r_react / 2     # sqrt(7) σ: the stray of `_out_of_reach`
-    s.t0[i], s.partner[i] = t, 0
+    isempty(s.known[i]) || (s.known[i] = similar(s.known[i], 0))
+    s.reach[i] = _len(q .- p) + STRAY * σ + params.r_react / 2
+    s.t0[i], s.next[i], s.partner[i] = t, Inf, 0
     return nothing
 end
 
 # The molecules `i` and `j` are a pair from the time `t`: draw when it breaks. The shortest hold, a millionth of the step,
 # bounds the number of events in a step whatever `k_off` is
-function _set_bound!(s::StepState{N}, i::Int, j::Int, t::Float64, params, dt::Float64) where {N}
+function _set_bound!(s::StepState, i::Int, j::Int, t::Float64, params, dt::Float64)
     s.partner[i], s.partner[j] = j, i
     s.t0[i] = s.t0[j] = t
-    tb = t + max(-log(rand()) / params.k_off, 1e-6 * dt)
-    p = _pos(s.e[i])
-    tb < dt && _push_event!(s, PairEvent{N}(tb, true, i, j, s.gen[i], s.gen[j], p, p, p))
+    hold = -log(rand())
+    params.k_off > 0 || return nothing
+    tb = t + max(hold / params.k_off, 1e-6 * dt)
+    tb < dt && _push_event!(s, tb, :breaks, i, j)
     return nothing
 end
 
@@ -433,15 +474,16 @@ function _move_bound!(s::StepState, i::Int, j::Int, t::Float64, params)
     return nothing
 end
 
-# Take the event `ev`: the pair forms, by the placement rule, or it breaks and its partners are free
+# Take the event `ev`: the pair forms, by the placement rule, or it breaks and its partners are free, or its test goes on
 function _take_event!(s::StepState, ev::PairEvent, rule::PairingRule, params, dt::Float64, unfit)
     i, j, t = ev.i, ev.j, ev.t
+    ev.kind === :look && return _test_pair!(s, rule, i, j, t, params, dt)
     s.gen[i] += 1
     s.gen[j] += 1
-    if !ev.breaks
-        at(k, p) = s.D[k] == 0 ? s.e[k] : _put(s.e[k], _into_box(p, params), params.box_size)   # immobile: not a rounding off
-        e1, e2 = at(i, ev.p1), at(j, ev.p2)
-        s.e[i], s.e[j] = _place_pair(e1, e2, _anchor(params, e1, e2, s.D[i], s.D[j]), ev.w, params)
+    if ev.kind === :forms
+        a, b = _into_box(_at_time!(s, i, t, dt), params), _into_box(_at_time!(s, j, t, dt), params)
+        e1, e2 = _put(s.e[i], a, params.box_size), _put(s.e[j], b, params.box_size)
+        s.e[i], s.e[j] = _place_pair(e1, e2, _anchor(params, e1, e2, s.D[i], s.D[j]), _dispv(a, b, _period(params)), params)
         _set_bound!(s, i, j, t, params, dt)
         return nothing
     end
@@ -452,9 +494,9 @@ function _take_event!(s::StepState, ev::PairEvent, rule::PairingRule, params, dt
     _set_free!(s, i, t, params, dt)
     _set_free!(s, j, t, params, dt)
     params.r_react > 0 || return nothing
-    _test_pair!(s, rule, i, j, params, dt)
+    _test_pair!(s, rule, i, j, t, params, dt)
     for k in eachindex(s.e), m in (i, j)
-        s.partner[k] == 0 && k != i && k != j && _test_pair!(s, rule, k, m, params, dt)
+        s.partner[k] == 0 && k != i && k != j && _test_pair!(s, rule, k, m, t, params, dt)
     end
     return nothing
 end
@@ -463,14 +505,15 @@ end
 function _advance(e::Vector{E}, partner::Vector{Int}, D::Vector{Float64}, rule::PairingRule, params, dt::Float64,
                   unfit, ::NTuple{N,Float64}) where {E,N}
     n = length(e)
-    s = StepState{N,E}(copy(e), D, zeros(n), Vector{NTuple{N,Float64}}(undef, n), Vector{NTuple{N,Float64}}(undef, n),
-                       zeros(n), partner, zeros(Int, n), PairEvent{N}[])
+    points() = Vector{NTuple{N,Float64}}(undef, n)
+    s = StepState{N,E}(copy(e), D, zeros(n), points(), points(), fill(Tuple{Float64,NTuple{N,Float64}}[], n), zeros(n),
+                       fill(Inf, n), partner, zeros(Int, n), PairEvent[])
     for i in 1:n
         partner[i] == 0 ? _set_free!(s, i, 0.0, params, dt) : partner[i] > i && _set_bound!(s, i, partner[i], 0.0, params, dt)
     end
     if params.r_react > 0
         for i in 1:n-1, j in i+1:n
-            partner[i] == 0 && partner[j] == 0 && _test_pair!(s, rule, i, j, params, dt)
+            partner[i] == 0 && partner[j] == 0 && _test_pair!(s, rule, i, j, 0.0, params, dt)
         end
     end
     while !isempty(s.events)
@@ -528,7 +571,9 @@ function update_system(emitters::Vector{<:AbstractDiffusingEmitter}, params::Dif
                 for e in emitters]
     out = _advance(emitters, partner, D, _pairing_rule(params), params, dt, split_unfit, _pos(first(emitters)))
     if moved_immobile !== nothing && params.pair_mobility == :fixed
-        any(i -> D[i] == 0 && _coords(out[i]) != _coords(emitters[i]), eachindex(D)) && (moved_immobile[] = true)
+        # one that starts outside the box is put into it, which is not a move
+        home(e) = _coords(_put(e, _into_box(_pos(e), params), params.box_size))
+        any(i -> D[i] == 0 && _coords(out[i]) != home(emitters[i]), eachindex(D)) && (moved_immobile[] = true)
     end
     return out
 end
