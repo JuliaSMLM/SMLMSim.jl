@@ -122,7 +122,7 @@ params = DiffusionSMLMConfig(
     r_react = 0.04,         # μm
     d_dimer = 0.05,         # μm
     dt = 0.0005,            # s (at D = 0.2 μm²/s, a step of half of r_react)
-    t_max = 2.0,            # s (2 seconds total)
+    t_max = 0.5,            # s (5 frames)
     camera_framerate = 10.0, # fps (10 frames per second)
     camera_exposure = 0.1    # s (100ms exposure time)
 )
@@ -140,6 +140,7 @@ psf = MicroscopePSFs.GaussianPSF(0.15)  # 150nm PSF width
 # modeled in the simulation process, so each frame already includes the positions
 # from all emitters that appeared during the exposure window
 images, img_info = gen_images(smld, psf;
+    support=1.0,          # μm around each position; a Gaussian this narrow has no light beyond it
     bg=5.0,               # background photons per pixel
     poisson_noise=true     # add photon counting noise
 )
@@ -153,7 +154,7 @@ ax = Axis(fig[1, 1],
 )
 
 # Select a frame to display
-frame_to_show = 3  # Changed from 15 to a valid frame index (between 1 and 6)
+frame_to_show = 3
 heatmap!(ax, transpose(images[:, :, frame_to_show]), colormap=:inferno)
 
 fig
@@ -258,6 +259,7 @@ psf = MicroscopePSFs.GaussianPSF(0.15)  # 150nm PSF width
 
 # Generate images for all molecules
 images_all, img_info_all = gen_images(smld, psf;
+    support=1.0,
     bg=5.0,
     poisson_noise=true
 )
@@ -267,6 +269,7 @@ dimer_smld = get_dimers(smld)
 
 # Generate images showing only dimers
 images_dimers, img_info_dimers = gen_images(dimer_smld, psf;
+    support=1.0,
     bg=5.0,
     poisson_noise=true
 )
