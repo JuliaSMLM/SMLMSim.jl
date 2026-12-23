@@ -588,7 +588,8 @@ Extract emitters from a specific frame.
 
 # Returns
 - `BasicSMLD`: New SMLD containing only emitters from the specified frame. They keep their frame number, and the
-  SMLD keeps the frame count of `smld`.
+  SMLD keeps the frame count of `smld`, so `gen_images` of it renders every frame, all blank but this one. For the
+  image of frame `k` alone, call `gen_images(smld, psf; frames=[k])`.
 """
 function get_frame(smld::BasicSMLD, frame_num::Int)
     # Filter emitters by frame

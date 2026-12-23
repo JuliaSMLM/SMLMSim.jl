@@ -22,16 +22,16 @@ end
     Random.seed!(1)
     n = 40_000
     # From u0 after a time t: ⟨u⟩ = exp(-2 D t) u0 and ⟨u uᵀ⟩ = I/3 + exp(-6 D t) (u0 u0ᵀ - I/3), at any step
-    # size, from the pole and from a general direction. 5 standard errors plus 0.4% of the exponent.
+    # size, from the pole and from a general direction. 5 standard errors plus the split steps' own error, 0.0002.
     general = (1.0, 2.0, -2.0) ./ 3
     for u0 in ((0.0, 0.0, 1.0), general), (steps, dt) in ((20, 0.005), (1, 0.1), (1, 1.0), (4, 0.5), (1, 20.0))
         t = steps * dt
         u = turned(u0, n, steps, 1.0, dt)
         U = [v[k] for v in u, k in 1:3]
-        @test maximum(abs.(vec(mean(U; dims=1)) .- exp(-2t) .* collect(u0))) < 5 / sqrt(3n) + 0.002
+        @test maximum(abs.(vec(mean(U; dims=1)) .- exp(-2t) .* collect(u0))) < 5 / sqrt(3n) + 0.0002
         second = [k == l ? 1 / 3 : 0.0 for k in 1:3, l in 1:3]
         second = second .+ exp(-6t) .* (collect(u0) * collect(u0)' .- second)
-        @test maximum(abs.(U' * U ./ n .- second)) < 5 * 0.3 / sqrt(n) + 0.002
+        @test maximum(abs.(U' * U ./ n .- second)) < 5 * 0.3 / sqrt(n) + 0.0002
     end
     # the bond keeps its length, and without rotation it is exactly the half-bond along the displacement
     v = (0.025, 0.025, hypot(0.025, 0.025))
@@ -71,6 +71,8 @@ end
     all_images, _ = gen_images(smld, psf)
     @test images[:, :, 3] == all_images[:, :, 3] && sum(images[:, :, 3]) > 900
     @test all(iszero, images[:, :, [1, 2, 4, 5]])
+    one_image, _ = gen_images(smld, psf; frames=[3])
+    @test size(one_image, 3) == 1 && one_image[:, :, 1] == images[:, :, 3]
 end
 
 @testset "localization noise keeps a Float32 emitter's type" begin

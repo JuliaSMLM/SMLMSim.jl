@@ -377,17 +377,18 @@ function _bound_step(p1::NTuple{3,Float64}, p2::NTuple{3,Float64}, diff_trans::F
 end
 
 # The vector of length r along `v` after rotational diffusion by `x` = D_rot * dt: a random walk on the sphere
-# in equal steps of at most 0.01, so that the direction's mean cosine decays as exp(-2x) to within a relative
-# 0.4% of the exponent at any `x`. One step is a normal displacement in the plane perpendicular to the
+# in equal steps y of at most 0.1. One step is a normal displacement in the plane perpendicular to the
 # direction, and the direction turns by its length along the great circle, so every direction turns alike and
-# none is preferred in the long run. Beyond x = 5 the start is forgotten (exp(-10)), and the direction is drawn
-# uniformly. Internal.
+# none is preferred in the long run. Its variance 2y(1 - y/3) on each axis makes the mean cosine exp(-2y) and
+# the second moment exp(-6y) to second order in y: the decay rates are right to within 0.05% at any `x`.
+# Beyond x = 5 the start is forgotten (exp(-10)), and the direction is drawn uniformly. Internal.
 function _turn(v::NTuple{3,Float64}, x::Float64, r::Float64)
     if x > 5
         return r .* _dir((randn(), randn(), randn()))
     end
-    n = max(1, ceil(Int, x / 0.01))
-    σ = sqrt(2 * x / n)
+    n = max(1, ceil(Int, x / 0.1))
+    y = x / n
+    σ = sqrt(2 * y * (1 - y / 3))
     h = _half_bond(v, r)
     for _ in 1:n
         a, b = σ * randn(), σ * randn()
