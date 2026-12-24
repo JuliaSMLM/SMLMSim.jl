@@ -34,6 +34,7 @@ makedocs(;
         "Diffusion-Interaction" => [
             "Overview" => "diffusion/overview.md",
             "Examples" => "diffusion/examples.md",
+            "Diffusion in a Landscape" => "diffusion/landscape.md",
             "Placement and Continuation Rules" => "diffusion/rules.md"
         ],
         "Microscope Images" => "images.md",

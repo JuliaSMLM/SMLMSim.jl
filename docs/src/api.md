@@ -117,6 +117,15 @@ extract_end_state
 extract_final_state
 ```
 
+## Landscapes
+
+```@docs
+Landscape
+LineBarriers
+MobilityMap
+LineBinding
+```
+
 ## Dimer analysis
 
 ```@docs

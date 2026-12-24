@@ -57,6 +57,10 @@ All simulations use consistent physical units:
   - `DiffusingEmitter2D`: 2D emitter with diffusion state
   - `DiffusingEmitter3D`: 3D emitter with diffusion state
 - `DiffusionState`: Where a diffusion run ended (`info.end_state`), to continue it exactly
+- `Landscape`: What diffusing molecules feel where they are (2D, without pairing), from up to three parts
+  - `LineBarriers`: Line segments with a permeability
+  - `MobilityMap`: A diffusion coefficient that depends on the place
+  - `LineBinding`: Binding near line segments, with a rate on and a rate off
 
 ## Essential Types
 
@@ -717,6 +721,29 @@ single_frame, info = gen_image(
 ```
 
 ### Analysis Functions
+
+#### Diffusion in a Landscape
+
+`simulate(params; landscape)` for a 2D run whose molecules do not pair (`r_react = 0`). Every part is optional.
+
+```julia
+segments = [((1.0, 0.0), (1.0, 5.0)), ((3.0, 0.0), (3.0, 5.0))]    # each ((x1, y1), (x2, y2)), μm, in the box 0 to box_size
+landscape = Landscape(
+    # flow through a barrier = permeability × difference of density across it; 0: a wall, Inf: no barrier; one number or one a segment
+    barriers=LineBarriers(segments; permeability=0.5),              # μm/s
+    # a factor on each molecule's D: a matrix [y, x] with pixel_size, or a function of (x, y) and the box size
+    mobility=MobilityMap((x, y) -> x < 2 ? 0.3 : 1.0, 5.0; pixel_size=0.02),
+    binding=LineBinding(segments; distance=0.02, k_on=20.0, k_off=5.0),   # μm, 1/s, 1/s
+    resolution=0.005                                                # μm: how finely paths are followed near a structure
+)
+params = DiffusionSMLMConfig(box_size=5.0, r_react=0.0, dt=0.002, t_max=1.0, camera_framerate=500.0, camera_exposure=0.002)
+smld, info = simulate(params; landscape)
+bound = filter(e -> e.state == :bound, smld.emitters)               # the others are :monomer
+```
+
+- Crossing rates do not depend on `dt`. Barriers a distance `L` apart give the long-time `D / (1 + D / (permeability * L))`.
+- `∂c/∂t = ∇·(D ∇c)`: at equilibrium free molecules are spread evenly, in slow places too.
+- Share bound at equilibrium: `K / (1 + K)`, `K = (share of the area within distance) * k_on / k_off`.
 
 #### Diffusion Analysis
 

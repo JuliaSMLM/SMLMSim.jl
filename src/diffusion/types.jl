@@ -23,7 +23,7 @@ and temporal information, plus molecular state information.
 - `frame::Int`: camera frame number based on framerate and exposure
 - `dataset::Int`: dataset identifier
 - `track_id::Int`: unique molecule identifier 
-- `state::Symbol`: molecular state (:monomer or :dimer)
+- `state::Symbol`: molecular state (:monomer, :dimer, or :bound to the lines of a [`Landscape`](@ref))
 - `partner_id::Union{Int,Nothing}`: ID of linked molecule (for dimers), or nothing for monomers
 """
 struct DiffusingEmitter2D{T<:AbstractFloat} <: AbstractDiffusingEmitter
