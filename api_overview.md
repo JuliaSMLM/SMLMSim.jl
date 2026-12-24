@@ -721,8 +721,10 @@ single_frame, info = gen_image(
 #### Diffusion Analysis
 
 `analyze_dimer_fraction` is the exposure-averaged fraction of molecules bound in each frame,
-in [0, 1]. It counts the fraction of bound records for each (frame, track_id), then averages
-over tracks. It needs only `frame`, `track_id`, and `state` and is independent of record order.
+in [0, 1]. It counts the fraction of bound records for each molecule and frame, then averages
+over molecules. It needs only `frame`, `track_id`, and `state` and is independent of record order.
+The dimer analysis tells molecules apart by `dataset` and `track_id`. Runs joined with
+`merge_smld(...; adjust_datasets=true)` (SMLMData) are analyzed together; joined without it, they throw.
 Through 0.7.3 it counted sub-step records divided by two, so its value depended on the number
 of sub-steps and could exceed 1; with one record per molecule it returned half the bound fraction.
 

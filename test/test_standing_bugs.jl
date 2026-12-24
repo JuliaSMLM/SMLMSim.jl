@@ -754,15 +754,24 @@ end
     @test 0.3 < analyze_dimer_lifetime(both) < 10       # it was a hundred times too short
     @test analyze_dimer_fraction(both)[2] ≈ analyze_dimer_fraction(one_run)[2]
     rows = frame_dimer_truth(both)
-    @test isequal(rows, [frame_dimer_truth(a); [(; r..., dataset=2) for r in frame_dimer_truth(b)]])
-    @test issorted(rows; by=r -> (r.dataset, r.frame, r.track_id))
+    @test isequal(filter(r -> r.dataset == 1, rows), frame_dimer_truth(a))
+    @test isequal(filter(r -> r.dataset == 2, rows), [(; r..., dataset=2) for r in frame_dimer_truth(b)])
+    @test issorted(rows; by=r -> (r.frame, r.dataset, r.track_id))
     @test_throws "one dataset at a time" changes(both)
     second = BasicSMLD(filter(e -> e.dataset == 2, both.emitters), a.camera, a.n_frames, 2, copy(b.metadata))
     @test changes(second) == changes(b)
 
-    # joined without a dataset number of their own
-    joined = SMLMSim.SMLMData.cat_smld(a, b)
-    for analysis in (analyze_dimer_lifetime, frame_dimer_truth, changes)
+    # joined without a dataset number of their own: at two places at one time, or, with the frames moved on, back in time
+    merge_smld = SMLMSim.SMLMData.merge_smld
+    for joined in (SMLMSim.SMLMData.cat_smld(a, b), merge_smld(a, b; adjust_frames=true)),
+        analysis in (analyze_dimer_lifetime, analyze_dimer_fraction, frame_dimer_truth, changes)
         @test_throws "analyze each run on its own" analysis(joined)
     end
+    # as the message says
+    @test analyze_dimer_lifetime(merge_smld(a, b; adjust_datasets=true)) == analyze_dimer_lifetime(both)
+
+    # a merge keeps the diffusion coefficients of the first run only
+    params.monomer_mobility = [(0.5, 0.0), (0.5, 0.2)]
+    c = merge_smld(simulate(params)[1], simulate(params)[1]; adjust_datasets=true)
+    @test_logs (:warn, r"mixed") match_mode=:any frame_dimer_truth(c)
 end
