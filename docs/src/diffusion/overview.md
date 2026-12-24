@@ -99,8 +99,9 @@ A pair can break and its partners meet again within one step, any number of time
 step, it pairs with the first.
 
 **Through 0.7.3** molecules paired only if a step ended with them within `r_react`. At the default settings two
-molecules met at 0.08 of the rate of theory, and in a box 1 μm wide they were bound 0.14 of the time instead of 0.80. A run
-in which molecules pair therefore gives different results now, and any seeded diffusion run draws its random numbers in
+molecules met at 0.08 of the rate of theory, and in a box 1 μm wide they were bound 0.14 of the time instead of 0.80. In a run
+with the default settings (100 molecules) the fraction bound in the long run goes from 0.12 to 0.60. A run in which molecules
+pair therefore gives different results now, and any seeded diffusion run draws its random numbers in
 another order. `simulate` has no setting for the old rule.
 
 ### How Many Are Bound: Two Models
