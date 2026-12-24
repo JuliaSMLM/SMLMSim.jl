@@ -78,7 +78,8 @@ the average drift ``\nabla D`` is part of it. With the Itô convention, molecule
 gather, give the reason for it: binding.
 
 Each move is drawn with the largest coefficient of the map, and accepted with the harmonic mean of the coefficient along its path
-over that largest one. The flow across layers of different mobility is then right for moves of any length.
+over that largest one. The flow across layers of different mobility is then right for moves of any length. Nobody enters a place with the
+value 0, but a thin wall of such pixels leaks where they touch only at their corners: for walls, use barriers with `permeability = 0`.
 
 ## Binding
 
@@ -94,15 +95,31 @@ where barriers keep molecules from the lines.
 
 ## Accuracy
 
-Near a structure, and everywhere on a map, a step is cut into moves of the size `resolution`, 0.005 μm by default (standard deviation on
-each axis). The equilibrium is right at any resolution. The motion is right to the extent that `resolution` is small against the
-length of the segments, the space between them, the pixels of the map and the binding distance. Two examples, at the resolutions
-0.005, 0.01 and 0.02 μm:
+Near a structure, and everywhere on a map, a step is cut into moves of at most the size `resolution`, 0.005 μm by default (standard
+deviation on each axis). The equilibrium is right at any resolution. The motion is right to the extent that `resolution` is small against
+the length of the segments, the space between them, the places that differ on the map and the binding distance. Long-time diffusion
+coefficients found, over the exact ones:
 
-- Walls 0.4 μm apart with slits of 0.05 μm every 0.2 μm: the long-time coefficient across them is 0.996 ± 0.014, 0.954 ± 0.014 and
-  0.936 ± 0.013 of the exact one.
-- Stripes 0.1 μm wide, ten times slower every second one: the coefficient across them agrees with the exact one at 0.01 and 0.02 μm, to
-  within the scatter of 1.5% and 0.7%. Along them it is 4% low at 0.01 μm and 8% at 0.02 μm.
+| Structure | `resolution` | Found / exact |
+|:---|:---|:---|
+| Walls 0.4 μm apart with slits of 0.05 μm every 0.2 μm, across | 0.005 | 0.996 ± 0.014 |
+| | 0.01 | 0.954 ± 0.014 |
+| Stripes of 0.05 μm, mobility 1 and 1/10, across | 0.01 | 1.003 ± 0.013 |
+| The same, along | 0.01 | 0.906 ± 0.011 |
+| Checkerboard with fields of 0.05 μm, mobility 1 and 1/10 | 0.01 | 0.862 ± 0.008 |
+| | 0.005 | 0.888 ± 0.016 |
+| Checkerboard with fields of 0.02 μm, mobility 1 and 1/3 | 0.005 | 0.965 ± 0.014 |
 
-A run takes longer in proportion to ``D / \text{resolution}^2``. In a periodic box, a line on the edge `x = 0` and one on
-`x = box_size` are the same line: give only one.
+So a map with fine and strong contrasts comes out slow by up to 15%, and one with fields 10 or more times as large as `resolution` and
+contrasts of 3 by 3% or less. To see what your own structure needs, run it at half the resolution.
+
+Two more things to know:
+
+- On a map, moves are short enough that about 20 of them are accepted in one `dt` in the slowest place, unless that takes more than 1000
+  moves. Below 1/50 of the largest mobility, the displacement in one `dt` is therefore no longer normally distributed, though its
+  variance is right.
+- Where the mobility changes beside a barrier, closer than about twice the `resolution` but not exactly at it, the barrier is crossed at the
+  wrong rate: at a contrast of 10, 0.4 to 1.8 times the right one. Put the barrier on the edge of the pixels, or use a finer resolution.
+
+A run takes longer in proportion to ``D / \text{resolution}^2``. Segments that lie on each other count as one barrier, with the smallest
+permeability. In a periodic box, a line on the edge `x = 0` and one on `x = box_size` are the same line.

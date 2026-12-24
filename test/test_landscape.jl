@@ -53,6 +53,31 @@ end
         end
     end
 
+    @testset "barriers on each other count as one, and one on the edge of a reflecting box does nothing" begin
+        Random.seed!(77)
+        n, κ, D, t, a = 20_000, 2.0, 0.2, 0.02, 0.03
+        p = settings(; L=2.0, D, dt=t)
+        part(y1, y2) = ((1.0, y1), (1.0, y2))
+        line = part(0.0, 2.0)
+        for (segments, permeability) in (([line, line, reverse(line)], κ), ([part(0.0, 1.2), part(0.5, 2.0)], κ), ([line, part(0.3, 1.9)], [κ, 50.0]),
+                                         ([part(0.0, 0.7), part(0.7, 2.0)], κ))
+            f = ID.LandscapeField(Landscape(barriers=LineBarriers(segments; permeability), resolution=0.01), p)
+            expected = share_beyond(a, κ, D, t)
+            @test abs(mean(y -> 1 < y[1] < 1.9, spread(f, p, (1 - a, 0.7), 1, n)) - expected) < 4.5 * sqrt(expected * (1 - expected) / n)
+        end
+        # the edges x = 0 and x = 2 of a periodic box are one line
+        f = ID.LandscapeField(Landscape(barriers=LineBarriers(upright([0.0, 2.0], 2.0); permeability=κ), resolution=0.01), p)
+        expected = share_beyond(a, κ, D, t)
+        @test abs(mean(y -> y[1] > 1, spread(f, p, (a, 0.7), 1, n)) - expected) < 4.5 * sqrt(expected * (1 - expected) / n)
+        # walls all around a reflecting box: molecules at one of them move as without it
+        p = settings(; L=2.0, D, dt=t, boundary="reflecting")
+        f = ID.LandscapeField(Landscape(barriers=LineBarriers([upright([0.0, 2.0], 2.0); [((0.0, y), (2.0, y)) for y in (0.0, 2.0)]]; permeability=0),
+                                        resolution=0.01), p)
+        ends = spread(f, p, (0.0, 1.0), 1, n)
+        @test mean(y -> y[1]^2, ends) ≈ 2D * t rtol = 4.5 * sqrt(2 / n)
+        @test mean(y -> (y[2] - 1)^2, ends) ≈ 2D * t rtol = 4.5 * sqrt(2 / n)
+    end
+
     @testset "closed walls hold, at sharp corners too" begin
         Random.seed!(72)
         star = [(1.0, 1.0) .+ (isodd(i) ? 0.8 : 0.2) .* (cospi(i / 7), sinpi(i / 7)) for i in 1:14]
@@ -115,6 +140,26 @@ end
         end
     end
 
+    @testset "slow and closed places of a map" begin
+        Random.seed!(78)
+        # a slow place diffuses and does not jump: every step moves the molecule, with the kurtosis of a normal distribution
+        p = settings(; D=0.05, dt=0.002)
+        f = ID.LandscapeField(Landscape(mobility=MobilityMap((x, y) -> x < 0.9 ? 0.1 : 1.0, 1.0; pixel_size=0.1)), p)
+        moved = [y[1] - 0.45 for y in spread(f, p, (0.45, 0.5), 1, 20_000)]
+        @test !any(iszero, moved)
+        @test mean(abs2, moved) ≈ 2 * 0.005 * 0.002 rtol = 0.05
+        @test mean(x -> x^4, moved) / mean(abs2, moved)^2 ≈ 3 atol = 0.4
+        # nobody gets into a place with the value 0, nor out of it
+        f = ID.LandscapeField(Landscape(mobility=MobilityMap((x, y) -> 0.3 < x < 0.6 ? 0.0 : 1.0, 1.0; pixel_size=0.1), resolution=0.01), settings())
+        for x in (0.25, 0.45, 0.65)
+            ends = spread(f, settings(), (x, 0.5), 3, 300)
+            @test all(y -> (0.3 < y[1] < 0.6) == (0.3 < x < 0.6), ends)
+            @test any(y -> y != (x, 0.5), ends) == !(0.3 < x < 0.6)
+        end
+        @test ID._between(0.7, nextfloat(0.7)) ≈ 0.7
+        @test ID._between(0.2, 0.8) ≈ 0.16 * log(4) / 0.6
+    end
+
     @testset "a run: states, continuation, and nothing changed by what has no effect" begin
         lines = upright(0.25:0.5:3, 3.0)
         p = settings(; L=3.0, dt=0.01, t_max=0.5, density=20.0, monomer_mobility=[(0.3, 0.0), (0.7, 0.2)])
@@ -144,8 +189,13 @@ end
         second_half, _ = simulate(p; landscape, starting_conditions=info.end_state)
         @test [(e.x, e.y, e.state) for e in [first_half.emitters; second_half.emitters]] == [(e.x, e.y, e.state) for e in whole.emitters]
         @test any(e -> e.state == :bound, info.end_state.emitters)
-        after, _ = simulate(p; starting_conditions=info.end_state)
-        @test all(e -> e.state == :monomer, after.emitters)
+        # what the lines held is free where nothing binds, and comes off where nothing binds any more
+        for other in (nothing, Landscape(), Landscape(barriers=landscape.barriers))
+            after, _ = simulate(p; landscape=other, starting_conditions=info.end_state)
+            @test all(e -> e.state == :monomer, after.emitters)
+        end
+        _, last = simulate(p; landscape=Landscape(binding=LineBinding(lines; distance=0.1, k_on=0, k_off=40)), starting_conditions=info.end_state)
+        @test count(e -> e.state == :bound, last.end_state.emitters) <= 1     # exp(-10) of them
     end
 
     @testset "settings" begin
@@ -162,6 +212,10 @@ end
         @test_throws "distance" LineBinding(line; distance=0, k_on=1, k_off=1)
         @test_throws "k_off" LineBinding(line; distance=0.1, k_on=1, k_off=-1)
         @test_throws "resolution" Landscape(; barriers, resolution=0)
+        far = [((1000.0, 200.0), (1500.0, 900.0)); line]
+        for l in (Landscape(barriers=LineBarriers(far; permeability=1)), Landscape(binding=LineBinding(far; distance=0.1, k_on=1, k_off=1)))
+            @test_logs (:warn, r"1 of the 2 segments") match_mode=:any simulate(settings(t_max=0.02); landscape=l)
+        end
         # the first index of a map goes along y, the second along x
         map = MobilityMap((x, y) -> x + 10y, 1.0; pixel_size=0.5)
         @test map.values == [2.75 3.25; 7.75 8.25]

@@ -9,7 +9,8 @@ Straight barriers in the plane that diffusing molecules cross only now and then:
 
 # Arguments
 - `segments`: the barriers, each given by its two ends, `((x1, y1), (x2, y2))` in μm, in the coordinates of the simulation box
-  (0 to `box_size` on both axes). Segments that share an end form a longer or a closed barrier. The parts outside the box do nothing
+  (0 to `box_size` on both axes). Segments that share an end form a longer or a closed barrier. Where segments lie on each other they
+  count as one, with the smallest permeability. The parts outside the box do nothing; `simulate` warns of segments wholly outside
 
 # Keyword arguments
 - `permeability`: the permeability κ in μm/s, one number for all or a vector with one for each segment. The flow of molecules
@@ -67,7 +68,8 @@ A diffusion coefficient that depends on the place: part of a [`Landscape`](@ref)
 # Which diffusion
 The density `c` follows `∂c/∂t = ∇·(D ∇c)`: at equilibrium it is the same everywhere, and molecules drift by `∇D` toward faster
 places on average (the isothermal, or anti-Itô, convention, which holds for a membrane without forces on the molecules). A slow place does not gather
-molecules; for that use [`LineBinding`](@ref). Molecules neither enter nor leave a place with the value 0.
+molecules; for that use [`LineBinding`](@ref). Molecules neither enter nor leave a place with the value 0; for walls, use
+`LineBarriers` with `permeability = 0`, which hold at corners too.
 
 # Example
 ```julia
@@ -137,16 +139,17 @@ What the molecules of a 2D diffusion run feel where they are. Give it to [`simul
 - `barriers::Union{Nothing,LineBarriers}`: partly permeable line barriers ([`LineBarriers`](@ref))
 - `mobility::Union{Nothing,MobilityMap}`: a diffusion coefficient that depends on the place ([`MobilityMap`](@ref))
 - `binding::Union{Nothing,LineBinding}`: binding to lines ([`LineBinding`](@ref))
-- `resolution::Real=0.005`: the length in μm to which paths are followed near a structure or a change of the map (standard deviation
-  of a move on each axis). It should be well below the length of the segments, the space between them, the pixels of the map
-  and the binding distance. The results do not depend on the `dt` of the run: near a structure a step is cut into as many moves as
-  this length asks for
+- `resolution::Real=0.005`: the length in μm to which paths are followed near a structure, and everywhere on a map (standard deviation
+  of a move on each axis, at most). It should be well below the length of the segments, the space between them, the places that differ
+  on the map and the binding distance (the manual page gives the size of the errors). The results do not depend on the `dt` of
+  the run: a step is cut into as many moves as this length asks for
 
 # What it needs
 A run in 2D whose molecules do not pair (`r_react = 0`).
 
 # What holds
-- A straight barrier is crossed at the rate its permeability gives, whatever `dt` is, also where the mobility changes at it.
+- A straight barrier is crossed at the rate its permeability gives, whatever `dt` is, also where the mobility changes exactly at it.
+  Where it changes beside it, closer than about twice the `resolution`, the rate is off (see the manual).
 - Neither barriers nor the mobility gather or drive away molecules: the density of free molecules at equilibrium is the same everywhere.
 - What has no effect changes nothing: with no segments, `permeability = Inf`, a map of ones or `k_on = 0`, a run is the same, number
   for number, as one without a landscape.
@@ -207,9 +210,10 @@ function SegmentCells(ends, κs, params)
     L, margin = params.box_size, params.box_size / 4
     segments = Segment[]
     copies = params.boundary == "reflecting" ? (x -> -x, identity, x -> 2L - x) : (x -> x - L, identity, x -> x + L)
+    outside = 0
     for ((p, q), κ) in zip(ends, κs)
         inside = _clip(p, q, L)
-        inside === nothing && continue
+        inside === nothing && (outside += 1; continue)
         for fx in copies, fy in copies
             a, b = map(r -> (fx(r[1]), fy(r[2])), inside)
             all(k -> max(a[k], b[k]) >= -margin && min(a[k], b[k]) <= L + margin, (1, 2)) || continue
@@ -217,6 +221,8 @@ function SegmentCells(ends, κs, params)
             push!(segments, Segment(a, (b .- a) ./ len, len, κ))
         end
     end
+    outside > 0 && @warn string("$outside of the $(length(ends)) segments of the landscape lie outside the box, 0 to $L μm on both axes, and do nothing; ",
+                                "segments are given in μm, in the coordinates of the box")
     n = clamp(ceil(Int, 1.5 * sqrt(length(segments))), 32, 2000)
     h = (L + 2margin) / n
     # the segments in each cell: those that come within half a diagonal of its center, and a little more
@@ -232,15 +238,16 @@ function SegmentCells(ends, κs, params)
     return SegmentCells(segments, cumsum([1; length.(held)]), collect(Int, Iterators.flatten(held)), _rings(.!isempty.(held), n), n, h, margin)
 end
 
-# The mobility map of a run: `values[i, j]` is the factor for x in the pixel i and y in the pixel j, over `most`, the largest one.
-# No pixels: the factor is `most` everywhere. Internal.
+# The mobility map of a run: `shares[i, j]` is the factor for x in the pixel i and y in the pixel j, over `most`, the largest one;
+# `least` is the smallest share above 0. No pixels: the factor is `most` everywhere. Internal.
 struct MobilityCells
-    values::Matrix{Float64}
+    shares::Matrix{Float64}
     h::Float64
     most::Float64
+    least::Float64
 end
 
-MobilityCells(::Nothing, params) = MobilityCells(zeros(0, 0), 1.0, 1.0)
+MobilityCells(::Nothing, params) = MobilityCells(zeros(0, 0), 1.0, 1.0, 1.0)
 function MobilityCells(map::MobilityMap, params)
     L, h = params.box_size, map.pixel_size
     n = ceil(Int, L / h * (1 - 1e-9))
@@ -248,15 +255,16 @@ function MobilityCells(map::MobilityMap, params)
         throw(ArgumentError("the mobility map covers $(size(map.values, 2) * h) × $(size(map.values, 1) * h) μm (x, y), less than the box of $L μm"))
     v = permutedims(map.values[1:n, 1:n])
     most = maximum(v)
-    return allequal(v) ? MobilityCells(zeros(0, 0), h, most) : MobilityCells(v ./ most, h, most)
+    allequal(v) && return MobilityCells(zeros(0, 0), h, most, 1.0)
+    return MobilityCells(v ./ most, h, most, minimum(x -> x > 0 ? x : Inf, v) / most)
 end
 
 # The pixel of x, which can be outside the box, and the factor there over the largest one
 function _pixel(m::MobilityCells, x, params)
-    n, (i, j) = size(m.values, 1), _into_box(x, params) ./ m.h
+    n, (i, j) = size(m.shares, 1), _into_box(x, params) ./ m.h
     return clamp(floor(Int, i) + 1, 1, n) + (clamp(floor(Int, j) + 1, 1, n) - 1) * n
 end
-_share(m::MobilityCells, x, params) = isempty(m.values) ? 1.0 : m.values[_pixel(m, x, params)]
+_share(m::MobilityCells, x, params) = isempty(m.shares) ? 1.0 : m.shares[_pixel(m, x, params)]
 
 # All that a run needs of its landscape. Internal.
 struct LandscapeField
@@ -272,8 +280,8 @@ end
 function LandscapeField(l::Landscape, params)
     walls = l.barriers === nothing ? Int[] : findall(isfinite, l.barriers.permeability)
     barriers = isempty(walls) ? SegmentCells((), (), params) : SegmentCells(l.barriers.segments[walls], l.barriers.permeability[walls], params)
-    b = l.binding === nothing || l.binding.k_on == 0 ? LineBinding((); distance=1.0, k_on=0.0, k_off=0.0) : l.binding
-    return LandscapeField(barriers, MobilityCells(l.mobility, params), SegmentCells(b.segments, Iterators.repeated(Inf), params),
+    b = l.binding === nothing ? LineBinding((); distance=1.0, k_on=0.0, k_off=0.0) : l.binding
+    return LandscapeField(barriers, MobilityCells(l.mobility, params), SegmentCells(b.segments, fill(Inf, length(b.segments)), params),
                           b.distance, b.k_on, b.k_off, l.resolution)
 end
 
@@ -356,23 +364,29 @@ end
 # mirrored by those it does not. `D` is the largest coefficient it can have on the map, with which its moves are drawn.
 #
 # With a map the whole move is accepted with the chance (harmonic mean of the coefficient along the path) / D, and else the molecule
-# stays. So it diffuses with the coefficient of the place, and where that changes, the flow is the one of two layers in series, however
-# long the moves are. For the chance to pass a barrier, a move that goes on into another coefficient counts as one with
-# the logarithmic mean of the two, which is the mean of that harmonic mean over all moves across.
+# stays. So it diffuses with the coefficient of the place, and where that changes, the flow across is the one of two layers in series,
+# however long the moves are (along a change it is a little low, in proportion to their length). For the chance to pass a barrier, a
+# move that goes on into another coefficient counts as one with g = a b log(b/a) / (b - a), a and b the two coefficients, which is the
+# mean of that harmonic mean over all moves across.
 #
 # All these chances are the same for a path and its reverse, which keeps the density at equilibrium even
 function _move_among(field::LandscapeField, x0, d, D::Float64, τ::Float64, params)
-    f, s = field.barriers, _len(d)
+    f, m, s = field.barriers, field.mobility, _len(d)
     s > f.margin && return x0       # longer than the repeated barriers reach: the chance is below 1e-6, and the molecule waits
     x, dir, left, last, slowness = x0, d ./ s, s, 0, 0.0
-    for _ in 1:100_000
+    for _ in 1:10_000
         t, k = _first_hit(f, x, dir, left, last)
-        slowness += _slowness(field.mobility, x, dir, t, params)
-        k == 0 && return slowness > s && rand() * slowness > s ? x0 : left == s ? x0 .+ d : x .+ left .* dir
+        slowness += _slowness(m, x, dir, t, params)
+        if k == 0
+            x1 = left == s ? x0 .+ d : x .+ left .* dir
+            isempty(m.shares) && return x1
+            blocked = _share(m, x0, params) == 0 || _share(m, x1, params) == 0
+            return blocked || rand() * slowness > s ? x0 : x1
+        end
         b = f.segments[k]
         normal, across = (-b.u[2], b.u[1]), _cross(b.u, dir)
         x, left, last = x .+ t .* dir, left - t, k
-        g = _log_mean(_share(field.mobility, x .+ 1e-6 .* normal, params), _share(field.mobility, x .- 1e-6 .* normal, params))
+        g = _between(_share(m, x .+ 1e-6 .* normal, params), _share(m, x .- 1e-6 .* normal, params))
         rand() < _pass_chance(g > 0 ? b.κ / g : 0.0, D, τ, s * abs(across)) || (dir = dir .- (2 * across) .* normal)
     end
     return x0       # caught in a corner too narrow to follow
@@ -381,19 +395,20 @@ end
 # The length t from x along `dir`, each part of it divided by the share of the mobility there: from the middles of eight equal parts
 # when it leaves the pixel
 function _slowness(m::MobilityCells, x, dir, t, params)
-    isempty(m.values) && return t
+    isempty(m.shares) && return t
     k = _pixel(m, x, params)
-    k == _pixel(m, x .+ t .* dir, params) && return t / m.values[k]
+    k == _pixel(m, x .+ t .* dir, params) && return t / m.shares[k]
     total = 0.0
     for i in 1:8
         total += 1 / _share(m, x .+ ((i - 0.5) / 8 * t) .* dir, params)
     end
     return t / 8 * total
 end
-_log_mean(a, b) = a == b ? a : a == 0 || b == 0 ? 0.0 : log(b / a) * a * b / (b - a)
+_between(a, b) = a == b ? a : a == 0 || b == 0 ? 0.0 : a * b * log1p((b - a) / a) / (b - a)
 
 # The first barrier on the way from x along `dir` for the length `left`, but for the one just met: `(t, k)`, k = 0 for none. Ends count
-# as on the barrier with a margin of 1e-9 μm, so that nothing slips through where two of them join
+# as on the barrier with a margin of 1e-9 μm, so that nothing slips through where two of them join. Barriers that lie on each other
+# count as one, with the smallest permeability
 function _first_hit(f::SegmentCells, x, dir, left, last)
     e = x .+ left .* dir
     cx = _cells(min(x[1], e[1]), max(x[1], e[1]), f.margin, f.h, f.n)
@@ -408,13 +423,18 @@ function _first_hit(f::SegmentCells, x, dir, left, last)
             across = _cross(b.u, dir)
             across == 0 && continue
             v = b.a .- x
-            t = _cross(b.u, v) / across
-            -1e-12 <= t <= best || continue
+            off = _cross(b.u, v)
+            t = off / across
+            -2e-12 <= t <= best + 1e-12 || continue
             -1e-9 <= _dot(t .* dir .- v, b.u) <= b.len + 1e-9 || continue
+            # one that lies on the barrier just met has been met with it
+            last > 0 && abs(off) <= 1e-9 && abs(_cross(b.u, f.segments[last].u)) <= 1e-9 && continue
+            # of two at the same distance, the less permeable one
+            found > 0 && t >= best - 1e-12 && b.κ >= f.segments[found].κ && continue
             best, found = max(t, 0.0), k
         end
     end
-    return best, found
+    return min(best, left), found
 end
 
 # How many standard deviations a path of Brownian motion stays within, but for a chance below 1e-6
@@ -424,8 +444,11 @@ const FAR = 5.5
 # and binding sites it moves freely for as long as it cannot get to one; near them, or on a map, in moves of the size `resolution`.
 # How long a move lasts depends only on where it starts
 function _roam(f::LandscapeField, x::NTuple{2,Float64}, bound::Bool, D::Float64, params, dt::Float64)
+    k, mapped = f.k_on + f.k_off, !isempty(f.mobility.shares)
     left, shortest = dt, f.resolution^2 / 2D
-    k, mapped = f.k_on + f.k_off, !isempty(f.mobility.values)
+    # on a map, moves short enough that about 20 of them are accepted in dt in the slowest place, so that it diffuses there and does not
+    # jump now and then; at most 1000 moves
+    mapped && (shortest = min(shortest, max(f.mobility.least / 20, 1e-3) * dt))
     while true
         near = f.k_on > 0 ? max(0.0, _clearance(f.sites, x) - f.distance) : Inf     # no farther than where binding begins
         wall = mapped ? 0.0 : _clearance(f.barriers, x)
