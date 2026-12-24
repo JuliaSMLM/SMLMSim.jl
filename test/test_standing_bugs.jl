@@ -761,14 +761,36 @@ end
     second = BasicSMLD(filter(e -> e.dataset == 2, both.emitters), a.camera, a.n_frames, 2, copy(b.metadata))
     @test changes(second) == changes(b)
 
-    # joined without a dataset number of their own: at two places at one time, or, with the frames moved on, back in time
+    # joined without a dataset number of their own, a molecule is at two places at one time
     merge_smld = SMLMSim.SMLMData.merge_smld
-    for joined in (SMLMSim.SMLMData.cat_smld(a, b), merge_smld(a, b; adjust_frames=true)),
-        analysis in (analyze_dimer_lifetime, analyze_dimer_fraction, frame_dimer_truth, changes)
-        @test_throws "analyze each run on its own" analysis(joined)
+    for analysis in (analyze_dimer_lifetime, frame_dimer_truth, changes)
+        @test_throws "at two places" analysis(SMLMSim.SMLMData.cat_smld(a, b))
+    end
+    # joined one after the other, times start again at 0: only what uses times throws
+    in_turn = merge_smld(a, b; adjust_frames=true)
+    @test analyze_dimer_fraction(in_turn)[2] == [analyze_dimer_fraction(a)[2]; analyze_dimer_fraction(b)[2]]
+    for analysis in (analyze_dimer_lifetime, frame_dimer_truth)
+        @test_throws r"goes back.*adjust_datasets=true" analysis(in_turn)
     end
     # as the message says
     @test analyze_dimer_lifetime(merge_smld(a, b; adjust_datasets=true)) == analyze_dimer_lifetime(both)
+
+    # one run in two parts, joined one after the other, is as the run in one piece
+    half = DiffusionSMLMConfig(density=1.0, box_size=4.0, r_react=0.03, k_off=1.0, dt=0.02, t_max=5.0,
+                               camera_framerate=10.0, camera_exposure=0.1)
+    Random.seed!(7410)
+    whole = simulate(params)[1]
+    Random.seed!(7410)
+    first_part, info = simulate(half)
+    second_part = simulate(half; starting_conditions=info.end_state)[1]
+    in_turn = merge_smld(first_part, second_part; adjust_frames=true)
+    @test 0 < last(analyze_dimer_fraction(whole)[2])
+    @test analyze_dimer_fraction(in_turn) == analyze_dimer_fraction(whole)
+    @test changes(in_turn) == changes(whole)
+    @test_throws r"parts of a continued run.*adjust_datasets=true" analyze_dimer_lifetime(in_turn)
+    # a pair bound across the cut loses the time between the last record of one part and the first of the next
+    parts = merge_smld(first_part, second_part; adjust_datasets=true)
+    @test analyze_dimer_lifetime(parts) ≈ analyze_dimer_lifetime(whole) rtol = 0.02
 
     # a merge keeps the diffusion coefficients of the first run only
     params.monomer_mobility = [(0.5, 0.0), (0.5, 0.2)]

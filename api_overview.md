@@ -723,9 +723,11 @@ single_frame, info = gen_image(
 `analyze_dimer_fraction` is the exposure-averaged fraction of molecules bound in each frame,
 in [0, 1]. It counts the fraction of bound records for each molecule and frame, then averages
 over molecules. It needs only `frame`, `track_id`, and `state` and is independent of record order.
-The dimer analysis tells molecules apart by `dataset` and `track_id`. Runs joined with
-`merge_smld(...; adjust_datasets=true)` (SMLMData) are analyzed together; joined without it, they throw.
-Through 0.7.3 it counted sub-step records divided by two, so its value depended on the number
+The dimer analysis tells molecules apart by `dataset` and `track_id`, so runs joined with
+`merge_smld(...; adjust_datasets=true)` (SMLMData) are analyzed together. For the parts of a continued run joined with
+`adjust_frames=true`, `analyze_dimer_fraction` and `track_state_changes` give the result of the run in one piece;
+`analyze_dimer_lifetime` and `frame_dimer_truth` use times, which start again in each part, and throw.
+Through 0.7.3 `analyze_dimer_fraction` counted sub-step records divided by two, so its value depended on the number
 of sub-steps and could exceed 1; with one record per molecule it returned half the bound fraction.
 
 `analyze_dimer_lifetime` returns the censored maximum-likelihood mean lifetime in seconds:
