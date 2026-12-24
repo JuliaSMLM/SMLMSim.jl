@@ -658,9 +658,10 @@ images, info = gen_images(
     threaded=true,                 # Enable multithreading
     bg=0.0,                        # Background signal level (photons per pixel)
     poisson_noise=false,           # Apply Poisson noise only (simple shot noise)
-    camera_noise=false             # Apply full camera noise model (requires SCMOSCamera)
+    camera_noise=false,            # Apply full camera noise model (requires SCMOSCamera)
                                    # - For SCMOSCamera: QE, Poisson, read noise, gain, offset
                                    # - For IdealCamera: ignored (use poisson_noise instead)
+    line_noise=nothing             # Noise shared by each camera line, a LineNoise (requires camera_noise=true)
 )
 
 # Access image metadata
@@ -684,6 +685,14 @@ camera_scmos = SCMOSCamera(128, 128, 0.1, 1.6)
 smld = BasicSMLD(emitters, camera_scmos, n_frames, n_datasets)
 images_scmos, info = gen_images(smld, psf, bg=10.0, camera_noise=true)
 # Applies: QE → Poisson → read noise → gain → offset
+
+# Example: the same with an offset shared by each line of pixels, new in every frame
+noise = LineNoise(sd=0.5,            # e⁻, standard deviation of the offset at one pixel
+                  corr_length=100.0, # pixels along the line; covariance sd^2 * exp(-d / corr_length) (default Inf)
+                  neighbor=0.2,      # correlation between lines next to each other, -0.5 to 0.5 (default 0)
+                  dims=2)            # lines along x, the rows (default); 1: along y
+images_lines, info = gen_images(smld, psf, bg=10.0, camera_noise=true, line_noise=noise)
+one_image = scmos_noise(fill(10.0, 128, 128), camera_scmos; line_noise=noise)   # photons in, ADU out
 
 # Example: IdealCamera with Poisson noise only
 camera_ideal = IdealCamera(128, 128, 0.1)

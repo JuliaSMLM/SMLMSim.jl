@@ -150,6 +150,7 @@ poisson_noise
 poisson_noise!
 scmos_noise
 scmos_noise!
+LineNoise
 ```
 
 ## Modules
