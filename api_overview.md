@@ -687,9 +687,9 @@ images_scmos, info = gen_images(smld, psf, bg=10.0, camera_noise=true)
 # Applies: QE → Poisson → read noise → gain → offset
 
 # Example: the same with an offset shared by each line of pixels, new in every frame
-noise = LineNoise(sd=0.3,            # e⁻, standard deviation of the offset at one pixel
-                  corr_length=200.0, # pixels along the line; covariance sd^2 * exp(-d / corr_length) (default Inf)
-                  neighbor=-0.1,     # correlation between lines next to each other, -0.5 to 0.5 (default 0)
+noise = LineNoise(sd=0.5,            # e⁻, standard deviation of the offset at one pixel
+                  corr_length=100.0, # pixels along the line; covariance sd^2 * exp(-d / corr_length) (default Inf)
+                  neighbor=0.2,      # correlation between lines next to each other, -0.5 to 0.5 (default 0)
                   dims=2)            # lines along x, the rows (default); 1: along y
 images_lines, info = gen_images(smld, psf, bg=10.0, camera_noise=true, line_noise=noise)
 one_image = scmos_noise(fill(10.0, 128, 128), camera_scmos; line_noise=noise)   # photons in, ADU out

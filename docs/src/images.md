@@ -292,9 +292,9 @@ does. `LineNoise` adds it to the sCMOS model. It is off unless you give it:
 
 ```julia
 noise = LineNoise(
-    sd=0.3,              # standard deviation of the offset at one pixel, in electrons
-    corr_length=200.0,   # pixels along the line over which its covariance falls to 1/e (default Inf: constant)
-    neighbor=-0.1,       # correlation between lines next to each other (default 0)
+    sd=0.5,              # standard deviation of the offset at one pixel, in electrons
+    corr_length=100.0,   # pixels along the line over which its covariance falls to 1/e (default Inf: constant)
+    neighbor=0.2,        # correlation between lines next to each other (default 0)
     dims=2               # lines run along x, the rows of the image (default); 1: along y
 )
 images, img_info = gen_images(smld, psf, bg=10.0, camera_noise=true, line_noise=noise)
@@ -304,10 +304,11 @@ The offset is Gaussian. Two pixels ``d`` apart on one line have the covariance `
 `corr_length`; on lines next to each other it is `neighbor` times that, and on lines further apart zero. The numbers
 above are only an example: measure your camera's in dark frames, as the help of [`LineNoise`](@ref) describes.
 
-How much it matters: take a molecule whose image is a Gaussian of width ``\sigma`` pixels, fitted in the dark, where a
-pixel has read noise ``r`` of its own. With a long `corr_length` and `neighbor=0`, the variance of the fitted photon count is
-``1 + 2\sqrt{\pi}\,\sigma\,\mathrm{sd}^2 / r^2`` times what the read noise alone gives. For ``\sigma = 1.5`` pixels, ``r = 1``
-and ``\mathrm{sd} = 0.3`` electrons that is 1.48, though the variance of a single pixel grows by only 9%.
+How much it matters: take a molecule whose image is a Gaussian of width ``\sigma`` pixels, in the dark, where a pixel has read
+noise ``r`` of its own, and fit its photon count alone, with the position known and no background. With a long `corr_length`
+and `neighbor=0`, the variance of the count is ``1 + 2\sqrt{\pi}\,\sigma\,\mathrm{sd}^2 / r^2`` times what the read noise alone gives.
+For ``\sigma = 1.5`` pixels, ``r = 1`` and ``\mathrm{sd} = 0.5`` electrons that is 2.3, though the variance of a single pixel grows by
+only 25%. A fit that also finds the background takes up part of the offset, so there the factor is smaller.
 
 ### PSF Support Region
 

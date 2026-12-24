@@ -102,13 +102,19 @@ of pixels with weights `w`, each line adds about `sd^2` times the square of its 
 A single pixel hardly shows it: its variance is `readnoise^2 + sd^2`.
 
 # Measuring it
-Use dark frames, and differences of frames, so that whatever stands still cancels. The covariance between pixels of one
-line, against their distance, gives `sd` (extrapolated to distance 0, leaving out the pixel with itself) and `corr_length`.
+Take dark frames and multiply them by the camera's gain, which gives electrons. Subtract each frame from the next, so that
+whatever stands still cancels, and halve the covariances of these differences, which hold the noise of two frames.
+- `sd^2` is the covariance between pixels of one line, extended to distance 0 (without the pixel with itself, which adds its read noise)
+- `corr_length` is the distance over which that covariance falls to 1/e
+- `neighbor` is the covariance between lines next to each other, divided by that within a line at the same distance
+
+A read noise measured from single pixels, as their standard deviation over dark frames, already contains the offset:
+give the camera `sqrt(measured^2 - sd^2)`.
 
 # Example
 ```julia
 camera = SCMOSCamera(128, 128, 0.1, 1.0)               # 1 e⁻ read noise in each pixel
-noise = LineNoise(sd=0.3, corr_length=200.0)           # and 0.3 e⁻ shared along each line
+noise = LineNoise(sd=0.5, corr_length=100.0)           # and 0.5 e⁻ shared along each line
 image = scmos_noise(fill(10.0, 128, 128), camera; line_noise=noise)
 ```
 """
