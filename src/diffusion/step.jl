@@ -537,15 +537,8 @@ _put(e::AbstractDiffusingEmitter, q::NTuple{N,Float64}, box::Float64) where {N} 
 """
     apply_boundary(e::AbstractDiffusingEmitter, box_size::Float64, boundary::String)
 
-Apply boundary conditions to an emitter (generic fallback).
-
-# Arguments
-- `e::AbstractDiffusingEmitter`: Emitter to apply boundary to
-- `box_size::Float64`: Simulation box size in microns
-- `boundary::String`: Boundary condition type ("periodic" or "reflecting")
-
-# Returns
-- `AbstractDiffusingEmitter`: Emitter with boundary conditions applied
+Throws an error: an emitter type without its own method has no boundary rule. Define
+`apply_boundary` for a new emitter type.
 """
 function apply_boundary(e::AbstractDiffusingEmitter, box_size::Float64, boundary::String)
     error("No boundary method implemented for $(typeof(e))")

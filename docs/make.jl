@@ -37,9 +37,13 @@ makedocs(;
             "Placement and Continuation Rules" => "diffusion/rules.md"
         ],
         "Microscope Images" => "images.md",
-        "API Reference" => "api.md",
+        "API" => "api.md",
+        "Internals" => "internals.md",
     ],
-    warnonly=true,
+    # the build fails when a public name with a docstring is on no page; test/test_core.jl checks
+    # that every public name is on the API page
+    checkdocs=:public,
+    warnonly=Documenter.except(:missing_docs),
 )
 
 deploydocs(;

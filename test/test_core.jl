@@ -420,4 +420,27 @@ end
                   Symbol[]
         end
     end
+    # docs/src/api.md lists every public name once, and nothing else. A name SMLMSim does not
+    # export is written with its module. Constructors and Base methods have a "(" in their entry.
+    @testset "the API page lists the public names" begin
+        page = read(joinpath(pkgdir(SMLMSim), "docs", "src", "api.md"), String)
+        entries = [strip(l) for b in eachmatch(r"```@docs\n(.*?)```"s, page)
+                   for l in split(b[1], '\n') if !isempty(strip(l)) && !occursin('(', l)]
+        modules = (SMLMSim.Core, SMLMSim.StaticSMLM, SMLMSim.InteractionDiffusion,
+                   SMLMSim.CameraImages)
+        ours(n) = which(SMLMSim, n) in (SMLMSim, modules...)
+        top = exported(SMLMSim)
+        expected = [string(n) for n in top if n === :SMLMSim || ours(n)]
+        for m in modules
+            push!(expected, string(m))
+            append!(expected, ["$m.$n" for n in exported(m) if !(n in top) && n !== nameof(m)])
+        end
+        @test sort(entries) == sort(expected)
+        # the names taken from other packages are named in the text above the entries
+        @test [n for n in top if n !== :SMLMSim && !ours(n) && !occursin("`$n`", page)] == Symbol[]
+        # each entry has a docstring to print
+        documented(m, n) = any(d -> haskey(Base.Docs.meta(d), Base.Docs.Binding(m, n)), (SMLMSim, modules...))
+        owner(e) = foldl(getfield, Symbol.(split(e, '.')[2:(end - 1)]); init=SMLMSim)
+        @test [e for e in entries if !documented(owner(e), Symbol(last(split(e, '.'))))] == String[]
+    end
 end

@@ -86,7 +86,7 @@ does not fit in that type.
 Simulates a CTMC using the Gillespie algorithm:
 1. Start in state1 at time 0
 2. For current state i:
-   - Calculate total exit rate k_tot = Σ_j q[i,j]
+   - Calculate total exit rate k_tot = Σ_{j≠i} q[i,j] = -q[i,i]
    - Sample time until next transition from Exp(k_tot)
    - Sample next state j with probability q[i,j]/k_tot
 3. Repeat until exceeding simulation_time

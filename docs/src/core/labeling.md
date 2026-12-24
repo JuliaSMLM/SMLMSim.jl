@@ -107,4 +107,4 @@ labeling = PoissonLabeling(1.5)
 n = n_fluorophores(labeling)  # Returns Int (can be 0)
 ```
 
-See the [API Reference](@ref) page for complete docstrings.
+See the [API](@ref) page for complete docstrings.

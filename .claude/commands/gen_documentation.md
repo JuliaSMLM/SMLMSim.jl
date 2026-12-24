@@ -158,6 +158,7 @@ Key function explanations with simple examples.
 
 ```@autodocs
 Modules = [YourPackage]
+Private = false
 ```
 ```
 

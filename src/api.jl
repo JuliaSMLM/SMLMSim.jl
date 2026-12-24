@@ -34,4 +34,3 @@ function api()
     return _API_CONTENT
 end
 
-# Note: No export statement - this function remains internal to the package
