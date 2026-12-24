@@ -107,7 +107,9 @@ Generate kinetic blinking model from existing localization data.
 - `nframes::Int`: Number of frames to simulate
 - `framerate::Real`: Frame rate in Hz
 - `ndatasets::Int=1`: Number of independent datasets to generate
-- `minphotons::Float64=50.0`: Minimum photons for detection
+- `minphotons::Float64=50.0`: a molecule gets a record in a frame when its photons there are at least this many
+  (to within a relative 1e-9) and more than 0. The light of the other frames is left out, so pass 0 when images
+  are to be made from the result; static `simulate` does.
 - `state1::Union{Int, Symbol}=:equilibrium`: Initial state specification:
   - `::Int`: Specific state to start in (1=on, 2=off typically)
   - `:equilibrium`: Sample from equilibrium distribution (default)
@@ -143,7 +145,7 @@ Generate kinetic blinking model from existing localization data.
 
 # Details
 Each non-zero `track_id` identifies one molecule, using its first record. Repeated non-zero
-ids at different positions warn once because later positions are dropped. Each emitter with
+ids at different positions warn because later positions are dropped. Each emitter with
 `track_id == 0` is an independent, unlinked molecule; its output id is the next free integer
 above the largest non-zero id, in input order. If these ids would overflow `Int`, an
 `ArgumentError` names the largest non-zero id. Molecules run in sorted non-zero id order,
@@ -223,6 +225,7 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
     # Get true positions from input SMLD
     grouped_emitters = Dict()
     unlinked_emitters = AbstractEmitter[]
+    moved = nothing   # the first linked id with records at different positions
     for e in smld.emitters
         key = e.track_id
         if key == 0
@@ -233,10 +236,12 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
             first_emitter = grouped_emitters[key]
             if e.x != first_emitter.x || e.y != first_emitter.y ||
                (hasproperty(e, :z) && e.z != first_emitter.z)
-                @warn "kinetic_model: repeated non-zero track_id $key has records at different positions; using its first record and dropping later positions" maxlog=1
+                moved === nothing && (moved = key)
             end
         end
     end
+
+    moved === nothing || @warn "kinetic_model: repeated non-zero track_id $moved has records at different positions; using its first record and dropping later positions"
 
     # Keep the linked molecule order and append independent, unlinked molecules.
     true_positions = sort(collect(values(grouped_emitters)), by=e -> e.track_id)
@@ -273,7 +278,7 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
         dist[1] > 1e-12 || @warn string(
             "state1 = :equilibrium: at this model's equilibrium no molecule is in the fluorescent ",
             "state (a photobleached state is never left), so none emits; pass state1 = 1 to start ",
-            "in the fluorescent state, and burn_in for illumination before the recording") maxlog=1
+            "in the fluorescent state, and burn_in for illumination before the recording")
         dist
     else
         nothing  # Not needed for explicit state
@@ -303,9 +308,9 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
         # overflow anywhere in it (a BigFloat model's included) shows as Inf or NaN
         brightness === nothing || all(isfinite, photons) ||
             throw(ArgumentError("brightness drew the factor $(brightness_factors[(dd, track_id)]) from $(_brief(brightness)); with the model's γ = $(f.γ) photons/s and the frame rate $framerate Hz it gives a photon count that is not finite as a Float64"))
-        framenum = findall(photons .> minphotons)
+        framenum = findall(p -> p > 0 && _reaches(p, minphotons), photons)
 
-        # Create emitter for each frame where photons > threshold
+        # Create emitter for each frame whose photons reach the threshold
         for frame in framenum
             if pos isa Emitter2DFit
                 emitter = Emitter2DFit{Float64}(
@@ -360,6 +365,10 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
 
     return BasicSMLD(emitters, smld.camera, nframes, ndatasets, metadata)
 end
+
+# Whether a record's photons reach the detection threshold: `>=`, to within a relative 1e-9, because the photons
+# of a whole frame are a sum over blinks and round to either side of γ / framerate. Internal.
+_reaches(photons, minphotons) = photons >= minphotons * (1 - 1e-9)
 
 # Checks for kinetic_model's and static simulate's `brightness` keyword. Internal.
 function _check_brightness(brightness, f::Molecule)

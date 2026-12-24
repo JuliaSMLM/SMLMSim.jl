@@ -40,7 +40,8 @@ params = StaticSMLMConfig(
 
 - **`density`**: Number of patterns per square micron
 - **`σ_psf`**: Point spread function width in microns (impacts localization precision)
-- **`minphotons`**: Minimum photons required for detection
+- **`minphotons`**: Photons a molecule must give in a frame to be localized there. It applies to the localizations
+  (`smld_noisy`); `info.smld_model`, from which images are made, holds the dimmer frames too
 - **`nframes`**: Number of frames in the simulation
 - **`framerate`**: Frame rate in frames per second
 - **`ndims`**: Dimensionality (2 or 3)
@@ -88,7 +89,7 @@ starting conditions.
 
 Each emitter with `track_id == 0` is an independent molecule. Its output gets the next free id
 above the largest non-zero input id, in input order. Each non-zero id keeps its first record;
-repeated records at different positions warn once because later positions are dropped.
+repeated records at different positions warn because later positions are dropped.
 Molecules run in sorted non-zero id order, then unlinked input order. Through 0.7.3 all zero
 ids were collapsed into one molecule and conflicting linked positions were dropped silently.
 

@@ -82,7 +82,8 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.2,          # s⁻¹
-    dt = 0.01,            # s
+    r_react = 0.04,       # μm
+    dt = 0.001,           # s
     t_max = 10.0          # s
 )
 

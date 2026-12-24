@@ -100,7 +100,7 @@ psf = MicroscopePSFs.GaussianPSF(0.13)  # 130nm PSF width
 
 # Generate camera images
 println("Generating camera images...")
-images, _ = gen_images(smld_noisy, psf;
+images, _ = gen_images(info.smld_model, psf;
     support=1.0,  # PSF support radius in μm
     bg=2.0,             # Background photons
     poisson_noise=true   # Add realistic Poisson noise

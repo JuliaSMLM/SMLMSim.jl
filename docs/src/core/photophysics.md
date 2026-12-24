@@ -171,7 +171,7 @@ fluor = GenericFluor(2e4, [-20.0 20.0; 5.0 -5.0])
 params = StaticSMLMConfig(
     framerate=50.0,     # frames per second
     nframes=2000,       # total frames
-    minphotons=100      # detection threshold
+    minphotons=100      # photons a localization needs
 )
 smld_noisy, info = simulate(params; molecule=fluor, camera=camera)
 ```
@@ -179,7 +179,7 @@ smld_noisy, info = simulate(params; molecule=fluor, camera=camera)
 Behind the scenes, this uses the `kinetic_model()` function to apply the photophysical model to each emitter position.
 
 `kinetic_model` uses the first record for each non-zero `track_id`, in sorted id order, and
-warns once if later records for that id have different positions. Each zero id is a separate
+warns if later records for that id have different positions. Each zero id is a separate
 unlinked molecule, processed afterward in input order and assigned an output id above the
 largest non-zero input id. Through 0.7.3 all zero ids were grouped as one molecule, and
 conflicting linked positions were dropped silently.

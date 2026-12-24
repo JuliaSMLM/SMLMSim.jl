@@ -129,9 +129,10 @@ end
 
         conflict = dimension == 2 ? makefit(2.5, 7) : fit3(1.0, 1.0, 2.5; track_id=7)
         conflicted = BasicSMLD(vcat(inputs, [conflict, conflict]), camera, 1, 1)
-        # Both repeated inputs and repeated calls at this logger emit only one warning.
+        # One warning for each call, however many records repeat the id.
         Random.seed!(74)
-        models = @test_logs (:warn, r"repeated non-zero track_id 7.*different positions.*first record") respect_maxlog=true begin
+        repeated = (:warn, r"repeated non-zero track_id 7.*different positions.*first record")
+        models = @test_logs repeated repeated respect_maxlog=true begin
             [kinetic_model(conflicted, BLINKING, 40, 50.0; ndatasets=2) for _ in 1:2]
         end
         @test [e.x for e in models[1].emitters] == [e.x for e in model.emitters]
@@ -220,13 +221,13 @@ end
     @test rand() === next_draw
 end
 
-@testset "Should 2: diffusion warns once about ignored keywords" begin
-    params = DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2)
+@testset "Should 2: diffusion warns about ignored keywords in each run" begin
+    params = DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, r_react=0.0)
     Random.seed!(7)
     baseline, _ = @test_logs simulate(params)
     next_draw = rand()
     Random.seed!(7)
-    results = @test_logs (:warn, r"ignored keywords: gamma, Gamma, photon, camera_exposure.*deprecated.*0.8.0") respect_maxlog=true begin
+    results = @test_logs (:warn, r"ignored keywords: gamma, Gamma, photon, camera_exposure.*deprecated.*0.8.0") (:warn, r"ignored keywords: gamma;") respect_maxlog=true begin
         first = simulate(params; gamma=2e4, Gamma=2e4, photon=10.0, camera_exposure=0.05)[1]
         next = rand()
         simulate(params; gamma=2e4)
@@ -236,7 +237,7 @@ end
     @test [(e.x, e.y, e.photons) for e in results[1].emitters] == [(e.x, e.y, e.photons) for e in baseline.emitters]
     @test results[2] === next_draw
     bright, _ = @test_logs simulate(params; γ=2e4)
-    @test all(e -> e.photons == 200.0, bright.emitters)
+    @test all(e -> e.photons == 2e4 * params.dt, bright.emitters)
     @test_logs (:warn, r"ignored keywords: gamma;.*0.8.0") simulate(params; gamma=2e4)
 end
 
@@ -319,15 +320,16 @@ end
     @test isequal(trace, intensity_trace(reference, 20, 50.0; state1=1))
 end
 
-@testset "Lesser 3: saturated dissociation probability warns once" begin
-    params = DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, k_off=200.0, dt=0.01)
+@testset "Lesser 3: saturated dissociation probability warns in each run" begin
+    params = DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, k_off=200.0, dt=0.01, r_react=0.0)
     Random.seed!(7403)
-    @test_logs (:warn, r"k_off=200.0.*dt=0.01.*> 1.*mean lifetime is dt=0.01.*1/k_off=0.005") respect_maxlog=true begin
+    saturated = (:warn, r"k_off=200.0.*dt=0.01.*> 1.*mean lifetime is dt=0.01.*1/k_off=0.005")
+    @test_logs saturated saturated respect_maxlog=true begin
         simulate(params)
         simulate(params)
     end
-    @test_logs simulate(DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2))
-    @test_logs simulate(DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, k_off=100.0, dt=0.01))
+    @test_logs simulate(DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, r_react=0.0))
+    @test_logs simulate(DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, k_off=100.0, dt=0.01, r_react=0.0))
 end
 
 @testset "Lesser 4: lifetime includes right-censored intervals" begin

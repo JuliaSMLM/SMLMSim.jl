@@ -19,7 +19,7 @@ SMLMSim primarily models the photon statistics component, which is typically the
 
 ## Theoretical Basis
 
-The fundamental limit of localization precision is given by the Cramér-Rao Lower Bound (CRLB). For a Gaussian PSF in the presence of background noise, the uncertainty in each dimension can be approximated as:
+The fundamental limit of localization precision is given by the Cramér-Rao Lower Bound (CRLB). For a Gaussian PSF without background, the uncertainty in each dimension can be approximated as:
 
 $$\sigma_{\text{loc}} \approx \frac{\sigma_{\text{PSF}}}{\sqrt{N}}$$
 
@@ -31,21 +31,29 @@ This formula captures the key insight that localization precision improves with:
 - More photons (higher signal)
 - Smaller PSF width
 
+Background light and pixels of finite size make the real precision worse than this. With a Gaussian PSF
+0.13 μm wide, 0.1 μm pixels, 200 photons and 5 background photons per pixel the formula is too good by a factor of
+about 1.65. To include them, make images and fit
+them.
+
 ## Implementing Uncertainty in SMLMSim
 
 SMLMSim applies localization uncertainty using the `apply_noise()` function, which adds position errors based on photon counts:
 
 ```julia
 # Apply localization uncertainty to model with kinetic blinking
-smld_noisy = apply_noise(smld_model, 0.13)  # 0.13μm = 130nm PSF width
+smld_noisy = apply_noise(smld_model, 0.13; minphotons=50)  # 0.13μm = 130nm PSF width
 ```
 
 For 3D simulations, you specify the PSF width in each dimension:
 
 ```julia
 # Apply 3D localization uncertainty
-smld_noisy_3d = apply_noise(smld_model_3d, [0.13, 0.13, 0.39])  # [σx, σy, σz] in μm
+smld_noisy_3d = apply_noise(smld_model_3d, [0.13, 0.13, 0.39]; minphotons=50)  # [σx, σy, σz] in μm
 ```
+
+`minphotons` leaves out the records too dim to localize. Give it with `info.smld_model` of a static run, which holds frames
+of any brightness.
 
 Note that the axial (z) uncertainty is typically 2-3× larger than the lateral (x,y) uncertainty.
 
@@ -122,7 +130,8 @@ The number of photons is controlled by:
 
 1. **Fluorophore emission rate**: Set in the molecule model
 2. **Exposure time**: Determined by the framerate
-3. **Detection threshold**: Set with minphotons
+3. **Detection threshold**: Set with minphotons; it decides which frames give a localization, not which light
+   reaches an image
 
 ```julia
 using SMLMSim

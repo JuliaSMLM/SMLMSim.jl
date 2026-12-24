@@ -367,7 +367,7 @@ end
         @test all(nrec(smldd, f) == 2 * 8 for f in 1:smldd.n_frames)
         # a Vector cannot carry D
         pm = static_params(dt=1.25e-3, t_max=0.02, monomer_mobility=[(0.5, 0.0), (0.5, 0.2)])
-        @test_logs (:warn, r"fresh monomer_mobility") simulate(pm; starting_conditions=fs.emitters, camera=cam32)
+        @test_logs (:warn, r"fresh monomer_mobility") match_mode=:any simulate(pm; starting_conditions=fs.emitters, camera=cam32)
         # orphan and asymmetric dimers become monomers, with a warning
         orphan = [DiffusingEmitter2D{Float64}(1.0, 1.0, 100.0, 0.0, 1, 1, 1, :dimer, 2),
                   DiffusingEmitter2D{Float64}(1.5, 1.0, 100.0, 0.0, 1, 1, 3, :dimer, 4),
@@ -1729,7 +1729,7 @@ end
         pmix(mix; D=0.5) = static_params(dt=1.25e-3, t_max=0.02, diff_monomer=D, monomer_mobility=mix)
         Random.seed!(44)
         sm, _ = simulate(pmix([(0.5, 0.0), (0.5, 0.1)]); override_count=6, camera=cam32)
-        @test_logs (:warn, r"output records .* deprecated") simulate(
+        @test_logs (:warn, r"output records .* deprecated") match_mode=:any simulate(
             pmix([(0.5, 0.0), (0.5, 0.1)]); starting_conditions=sm, camera=cam32)
         @test_logs (:warn, r"saved D") match_mode=:any simulate(
             pmix(Tuple{Float64,Float64}[]); starting_conditions=sm, camera=cam32)
@@ -1743,7 +1743,7 @@ end
         recs(s, id) = filter(e -> e.track_id == id, s.emitters)
         moved(s, id) = length(unique((e.x, e.y) for e in recs(s, id))) > 1
         cfg(; dt=0.005, D=0.3, mix=Tuple{Float64,Float64}[]) = static_params(dt=dt, t_max=0.02, box_size=5.0,
-            diff_monomer=D, monomer_mobility=mix, r_react=1e-6)
+            diff_monomer=D, monomer_mobility=mix, r_react=0.0)
         go(c; kw...) = simulate(c; override_count=4, camera=cam32, kw...)[1]
         mixA = [(0.5, 0.0), (0.5, 0.2)]
         Random.seed!(50)
@@ -1855,7 +1855,7 @@ end
     @testset "(r) main reviewer of #36 on 65e3f6f..a0d0af5" begin
         # docs/src/diffusion/rules.md, Continuation: the Provenance and D sentences
         cfg(; dt=0.005, mix=[(0.5, 0.0), (0.5, 0.2)]) = static_params(dt=dt, t_max=0.02, box_size=5.0,
-            diff_monomer=0.3, monomer_mobility=mix, r_react=1e-6)
+            diff_monomer=0.3, monomer_mobility=mix, r_react=0.0)
         wrap(es, s) = BasicSMLD(es, s.camera, s.n_frames, 1, copy(s.metadata))
         Random.seed!(60)
         s, _ = simulate(cfg(); γ=1e4, override_count=4, camera=cam32)
@@ -2299,7 +2299,7 @@ SMLMSim.extract_end_state(w::WrappedDiffusionRun) = SMLMSim.extract_end_state(w.
         Random.seed!(9)
         _, info = simulate(cfg(3; monomer_mobility=mix); γ=5e4)
         # under another mixture each molecule keeps its D and class, with a warning
-        _, i2 = @test_logs (:warn, r"no longer has its population") simulate(
+        _, i2 = @test_logs (:warn, r"no longer has its population") match_mode=:any simulate(
             cfg(3; monomer_mobility=[(1.0, 0.2)]); starting_conditions=info.end_state)
         @test i2.end_state.monomer_D == info.end_state.monomer_D
         @test i2.end_state.monomer_class == info.end_state.monomer_class
@@ -2348,7 +2348,7 @@ SMLMSim.extract_end_state(w::WrappedDiffusionRun) = SMLMSim.extract_end_state(w.
         Random.seed!(5)
         smld, info = simulate(cfg(5); γ=5e4)
         # the new start warns nothing
-        @test_logs simulate(cfg(5); starting_conditions=info.end_state)
+        @test_logs (:warn, r"too long for r_react") simulate(cfg(5); starting_conditions=info.end_state)
         Random.seed!(6)
         old, _ = @test_logs (:warn, r"output records .* is deprecated") match_mode=:any (
             simulate(cfg(5); starting_conditions=smld, γ=5e4))

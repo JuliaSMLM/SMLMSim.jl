@@ -37,10 +37,10 @@ diff_params = DiffusionSMLMConfig(
     box_size = 10.0,         # μm
     diff_monomer = 0.1,      # μm²/s
     k_off = 0.2,             # s⁻¹ dimer dissociation rate
-    dt = 0.01,               # s simulation timestep
+    dt = 0.001,              # s simulation timestep; it also decides how often molecules pair
     t_max = 10.0,            # s total simulation time
     camera_framerate = 10.0, # 10 fps (100ms per frame)
-    camera_exposure = 0.1    # 100ms exposure integrates 10 timesteps per frame
+    camera_exposure = 0.1    # 100ms exposure integrates 100 timesteps per frame
 )
 smld_diff, diff_info = simulate(diff_params)          # returns (BasicSMLD, SimInfo)
 println("Diffusion: simulated $(diff_params.t_max) s -> $(smld_diff.n_frames) frames.")
@@ -88,16 +88,16 @@ sCMOS Camera with Realistic Noise
 
 # sCMOS camera (128×128 pixels, 100nm pixels, 1.6 e⁻ read noise)
 camera_scmos = SCMOSCamera(128, 128, 0.1, 1.6)
-smld_scmos, _ = simulate(params;
+_, info_scmos = simulate(params;
     pattern=Nmer2D(n=8, d=0.1),
     camera=camera_scmos
 )
 # Full sCMOS noise model: QE, Poisson, read noise, gain, offset
-images_scmos, _ = gen_images(smld_scmos, GaussianPSF(0.15); bg=10.0, camera_noise=true)
+images_scmos, _ = gen_images(info_scmos.smld_model, GaussianPSF(0.15); bg=10.0, camera_noise=true)
 println("sCMOS static images: size $(size(images_scmos)).")
 
 # For diffusion simulations
-diff_scmos_params = DiffusionSMLMConfig(density=0.5, box_size=10.0)
+diff_scmos_params = DiffusionSMLMConfig(density=0.5, box_size=10.0, r_react=0.04, dt=0.001)
 smld_diff_scmos, _ = simulate(diff_scmos_params; camera=camera_scmos, override_count=10)
 println("sCMOS diffusion: $(length(smld_diff_scmos.emitters)) emitters across all frames.")
 

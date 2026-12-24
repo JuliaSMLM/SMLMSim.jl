@@ -55,9 +55,9 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.2,          # s⁻¹
-    r_react = 0.01,       # μm
+    r_react = 0.04,       # μm
     d_dimer = 0.05,       # μm
-    dt = 0.01,            # s
+    dt = 0.001,           # s
     t_max = 10.0          # s
 )
 
@@ -71,14 +71,49 @@ The `smld` output is a `BasicSMLD` structure containing all emitters across all 
 `round(Int, density * box_size^ndims)`: density 1.0 in a box of side 5 um gives 25 molecules
 in 2D and 125 in 3D.
 
-Additional keywords to `simulate` are deprecated: they are ignored with one warning naming
+Additional keywords to `simulate` are deprecated: they are ignored with a warning naming
 them, and will throw in 0.8.0. Through 0.7.3 they were ignored silently. Use `γ` for the emission
 rate; `gamma` is an ignored keyword.
 
-The per-step dissociation probability is `k_off * dt`. If it exceeds 1, `simulate` warns once,
+The per-step dissociation probability is `k_off * dt`. If it exceeds 1, `simulate` warns,
 naming both parameters: every bound pair dissociates at the next step, so its mean lifetime
 is `dt` seconds rather than `1/k_off`. The simulation output is unchanged. Through 0.7.3 this
 saturation was silent. Choose a smaller `dt` to resolve the dissociation rate.
+
+### The Step and How Often Molecules Pair
+
+Two monomers pair when a step ends with them less than `r_react` apart. Between two steps nothing is checked, so a
+step that is long against `r_react` jumps over most encounters, and pairs form less often than the diffusion
+coefficients and `r_react` say. One step changes the separation of two molecules by
+`sqrt(2*(D1 + D2)*dt)` on each axis (standard deviation). The table compares the rate at which two molecules find
+each other in a periodic box 1 μm wide with diffusion theory (`r_react` = 0.04 μm, D = 0.1 μm²/s each; the
+standard error is at most 0.03):
+
+| Step / `r_react` | 0.25 | 0.5 | 1 | 2 | 4 | 6 |
+|:--|--:|--:|--:|--:|--:|--:|
+| 2D: rate / theory | 0.93 | 0.85 | 0.68 | 0.36 | 0.12 | 0.05 |
+| 3D: rate / theory | 0.83 | 0.68 | 0.41 | 0.14 | 0.04 | 0.02 |
+
+The numbers hold for this box; in a larger one the same step loses a little less in 2D. `simulate` warns when the step of
+the two fastest molecules is more than half of `r_react` in 2D or a quarter in 3D, and names the `dt` that meets
+it.
+
+The partners of a pair that just broke start `d_dimer` apart, close to each other, and a missed encounter costs them more.
+With `r_react` = 0.04 μm, `d_dimer` = 0.05 μm and a step of 0.001 s, half of `r_react`, they take 0.46 s on average to
+pair again in this box, and theory says 0.18 s. At a `k_off` of 0.2 s⁻¹ two such molecules are then bound 0.92 of the
+time instead of 0.97. For pairs that break faster the difference is larger, and no warning is given: shorten `dt`
+until the fraction bound stops changing.
+
+**The default settings warn.** They are `dt` = 0.01 s and `r_react` = 0.01 μm, a step of 6.3 times `r_react`: molecules meet
+at 0.08 of the rate of theory, and two in this box are bound 0.14 of the time instead of 0.80. Through 0.7.3 nothing
+said so. If it matters how often molecules pair, set `dt` to the value the warning names. A finer step gives more
+records: `camera_exposure/dt` for each molecule in each frame. Without `γ` each record carries 1000 photons, so a step
+ten times shorter makes images ten times brighter; pass `γ`.
+
+Keep `d_dimer` larger than `r_react`. The partners of a broken pair start again `d_dimer` apart, or at
+`r_react` when that is larger. Starting at `r_react` itself about half of them are captured again in the first few steps,
+however short the step, so the shorter `dt`, the closer the fraction bound comes to 1, whatever `k_off` is. `simulate`
+warns about this too. For molecules that never pair, set `r_react = 0`; pairs given at the start stay until they break.
 
 ## Simulation Parameters
 
@@ -88,15 +123,15 @@ The `DiffusionSMLMConfig` structure allows you to customize various aspects of t
 # More complex simulation
 params = DiffusionSMLMConfig(
     density = 2.0,           # Higher density
-    box_size = 20.0,         # Larger area
+    box_size = 12.0,         # Larger area
     diff_monomer = 0.2,      # Faster monomer diffusion
     diff_dimer = 0.08,       # Faster dimer diffusion
     diff_dimer_rot = 1.0,    # Faster rotational diffusion
     k_off = 0.05,            # Slower dissociation (more stable dimers)
-    r_react = 0.015,         # Larger reaction radius
+    r_react = 0.05,          # Larger reaction radius
     d_dimer = 0.08,          # Larger dimer separation
-    dt = 0.005,              # Smaller time step (higher precision)
-    t_max = 30.0,            # Longer simulation
+    dt = 0.0005,             # Smaller time step, for the faster molecules
+    t_max = 5.0,             # Shorter simulation
     ndims = 2,               # 2D simulation (default)
     boundary = "periodic",   # Periodic boundaries (default)
     camera_framerate = 20.0, # Camera frames per second

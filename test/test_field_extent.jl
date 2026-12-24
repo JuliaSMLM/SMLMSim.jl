@@ -182,7 +182,7 @@ end
     # The box is the sample and a passed camera a view into it: a camera reaching outside the box
     # warns once, naming the pixels outside; a camera inside it, the default one included, does not
     @testset "diffusion with a passed camera" begin
-        p = DiffusionSMLMConfig(box_size=2.4, density=1.0, t_max=0.2)
+        p = DiffusionSMLMConfig(box_size=2.4, density=1.0, t_max=0.2, r_react=0.0)   # nothing pairs
         @test_logs (:warn, r"columns 25-30 and rows 25-30 lie wholly outside it") SMLMSim.simulate(
             p; camera=IdealCamera(30, 30, 0.1))
         @test_logs (:warn, r"columns 1-2 lie wholly outside it.*columns 3 lie partly outside it") SMLMSim.simulate(
