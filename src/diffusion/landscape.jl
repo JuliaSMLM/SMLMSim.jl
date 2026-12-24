@@ -229,7 +229,7 @@ function SegmentCells(ends, κs, params)
             _apart(center, b) <= 0.7072h && push!(held[i + (j - 1) * n], k)
         end
     end
-    return SegmentCells(segments, cumsum([1; length.(held)]), reduce(vcat, held; init=Int[]), _rings(.!isempty.(held), n), n, h, margin)
+    return SegmentCells(segments, cumsum([1; length.(held)]), collect(Int, Iterators.flatten(held)), _rings(.!isempty.(held), n), n, h, margin)
 end
 
 # The mobility map of a run: `values[i, j]` is the factor for x in the pixel i and y in the pixel j, over `most`, the largest one.
