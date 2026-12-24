@@ -766,7 +766,7 @@ frames, fractions = analyze_dimer_fraction(smld)
 # Analyze average dimer lifetime
 lifetime = analyze_dimer_lifetime(smld)
 
-# Per-frame dimer ground truth: rows of (frame, track_id, partner_id, bound_fraction, t_form, t_break, mixed)
+# Per-frame dimer ground truth: rows of (frame, track_id, partner_id, bound_fraction, t_form, t_break, mixed, dataset)
 truth = frame_dimer_truth(smld)
 
 # Continue a run from its exact end state (each molecule keeps its D, class and rate)

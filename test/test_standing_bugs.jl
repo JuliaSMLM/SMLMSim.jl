@@ -736,3 +736,33 @@ end
     @test eltype(images) == Float32 && size(images) == (8, 8, 1)
     @test all(isfinite, images) && sum(images) > 64 * 99
 end
+
+@testset "dimer analysis of several datasets keeps their molecules apart" begin
+    Random.seed!(7409)
+    params = DiffusionSMLMConfig(density=1.0, box_size=4.0, r_react=0.03, k_off=1.0, dt=0.02, t_max=10.0,
+                                 camera_framerate=10.0, camera_exposure=0.1)
+    a, b = simulate(params)[1], simulate(params)[1]
+    changes = SMLMSim.InteractionDiffusion.track_state_changes
+    in_dataset(e, d) = DiffusingEmitter2D{Float64}(e.x, e.y, e.photons, e.timestamp, e.frame, d, e.track_id, e.state, e.partner_id)
+    both = BasicSMLD([a.emitters; in_dataset.(b.emitters, 2)], a.camera, a.n_frames, 2, copy(a.metadata))
+
+    # each molecule numbered anew in the second dataset, beside the same molecules under other numbers
+    apart = [DiffusingEmitter2D{Float64}(e.x, e.y, e.photons, e.timestamp, e.frame, 1, e.track_id + 1000, e.state,
+                                         e.partner_id === nothing ? nothing : e.partner_id + 1000) for e in b.emitters]
+    one_run = BasicSMLD([a.emitters; apart], a.camera, a.n_frames, 1, copy(a.metadata))
+    @test analyze_dimer_lifetime(both) == analyze_dimer_lifetime(one_run)
+    @test 0.3 < analyze_dimer_lifetime(both) < 10       # it was a hundred times too short
+    @test analyze_dimer_fraction(both)[2] ≈ analyze_dimer_fraction(one_run)[2]
+    rows = frame_dimer_truth(both)
+    @test isequal(rows, [frame_dimer_truth(a); [(; r..., dataset=2) for r in frame_dimer_truth(b)]])
+    @test issorted(rows; by=r -> (r.dataset, r.frame, r.track_id))
+    @test_throws "one dataset at a time" changes(both)
+    second = BasicSMLD(filter(e -> e.dataset == 2, both.emitters), a.camera, a.n_frames, 2, copy(b.metadata))
+    @test changes(second) == changes(b)
+
+    # joined without a dataset number of their own
+    joined = SMLMSim.SMLMData.cat_smld(a, b)
+    for analysis in (analyze_dimer_lifetime, frame_dimer_truth, changes)
+        @test_throws "analyze each run on its own" analysis(joined)
+    end
+end
