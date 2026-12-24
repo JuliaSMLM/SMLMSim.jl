@@ -10,7 +10,7 @@ Parameters for static SMLM simulation.
 - `ndatasets::Int`: number of datasets to simulate
 - `nframes::Int`: number of frames per dataset
 - `framerate::Float64`: frames per second
-- `ndims::Int`: dimensionality (2 or 3)
+- `ndims::Int`: dimensionality (2 or 3) of the default pattern; a pattern passed to `simulate` decides its own
 - `zrange::Vector{Float64}`: axial range for 3D simulations [min_z, max_z]
 
 # Examples

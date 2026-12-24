@@ -364,7 +364,7 @@ function _bound_step(p1::NTuple{2,Float64}, p2::NTuple{2,Float64}, diff_trans::F
     return c, (r * cos(ϕ), r * sin(ϕ))
 end
 
-# `_bound_step` in 3D (rotation draws: ϕ, then θ)
+# `_bound_step` in 3D (rotation: `_turn`)
 function _bound_step(p1::NTuple{3,Float64}, p2::NTuple{3,Float64}, diff_trans::Float64,
                      diff_rot::Float64,
                      d_dimer::Float64, dt::Float64, v::NTuple{3,Float64})
@@ -373,12 +373,34 @@ function _bound_step(p1::NTuple{3,Float64}, p2::NTuple{3,Float64}, diff_trans::F
     dy = rand(Normal(0, σ_trans))
     dz = rand(Normal(0, σ_trans))
     c = ((p1[1] + p2[1]) / 2 + dx, (p1[2] + p2[2]) / 2 + dy, (p1[3] + p2[3]) / 2 + dz)
-    σ_rot = sqrt(2 * diff_rot * dt)
-    ϕ, θ = _angles(v)
-    ϕ += rand(Normal(0, σ_rot))
-    θ += rand(Normal(0, σ_rot))
-    r = d_dimer / 2
-    return c, (r * sin(θ) * cos(ϕ), r * sin(θ) * sin(ϕ), r * cos(θ))
+    return c, _turn(v, diff_rot * dt, d_dimer / 2)
+end
+
+# The vector of length r along `v` after rotational diffusion by `x` = D_rot * dt: a random walk on the sphere
+# in equal steps y of at most 0.1. One step is a normal displacement in the plane perpendicular to the
+# direction, and the direction turns by its length along the great circle, so every direction turns alike and
+# none is preferred in the long run. Its variance 2y(1 - y/3) on each axis makes the mean cosine exp(-2y) and
+# the second moment exp(-6y) to second order in y: the decay rates are right to within 0.05% at any `x`.
+# Beyond x = 5 the start is forgotten (exp(-10)), and the direction is drawn uniformly. Internal.
+function _turn(v::NTuple{3,Float64}, x::Float64, r::Float64)
+    if x > 5
+        return r .* _dir((randn(), randn(), randn()))
+    end
+    n = max(1, ceil(Int, x / 0.1))
+    y = x / n
+    σ = sqrt(2 * y * (1 - y / 3))
+    h = _half_bond(v, r)
+    for _ in 1:n
+        a, b = σ * randn(), σ * randn()
+        α = hypot(a, b)
+        α == 0 && continue   # no rotation leaves `_half_bond`'s value as it is
+        ϕ, θ = _angles(h)
+        u = (sin(θ) * cos(ϕ), sin(θ) * sin(ϕ), cos(θ))
+        # along increasing ϕ, then θ
+        w = (-a * sin(ϕ) + b * cos(θ) * cos(ϕ), a * cos(ϕ) + b * cos(θ) * sin(ϕ), -b * sin(θ))
+        h = r .* (cos(α) .* u .+ (sin(α) / α) .* w)
+    end
+    return h
 end
 
 # Rigid-pair placement (docs/src/diffusion/rules.md, A bound pair and the box), shared by pair formation and
@@ -405,6 +427,12 @@ function _fold(x::Float64, lo::Float64, hi::Float64)
     w = hi - lo
     y = mod(x - lo, 2w)
     return lo + (y <= w ? y : 2w - y)
+end
+
+# x reflected off the walls of [0, box] as often as it crosses them
+function _reflect(x::Real, box::Float64)
+    y = x < 0 ? -x : x > box ? 2box - x : x
+    return 0 <= y <= box ? y : _fold(Float64(x), 0.0, box)
 end
 
 # Unit vector from p to q (their plain difference, through _disp); (1, 0, ...) when they coincide
@@ -480,8 +508,7 @@ function _place_pair(e1::E, e2::E, anchor::Union{Nothing,Int}, v::NTuple{N,Float
     fits(q1) && fits(q2) && return _put(d1, q1, box), _put(d2, q2, box)
     ok, r1, r2 = _place_centered(c, _axis(p1, p2), params.d_dimer, box, T)
     ok && return _at(d1, r1), _at(d2, r2)
-    refl(x) = x < 0 ? -x : x > box ? 2box - x : x
-    return _put(d1, map(refl, q1), box), _put(d2, map(refl, q2), box)
+    return _put(d1, map(x -> _reflect(x, box), q1), box), _put(d2, map(x -> _reflect(x, box), q2), box)
 end
 
 # A mobile pair after a bound step, from its Float64 center `c` and half-bond `h` (`_bound_step`), with the
@@ -500,8 +527,7 @@ function _move_pair(e1::E, e2::E, c::NTuple{N,Float64}, h::NTuple{N,Float64}, d_
     all(x -> 0 <= x <= box, q1) && all(x -> 0 <= x <= box, q2) && return _put(e1, q1, box), _put(e2, q2, box)
     ok, p1, p2 = _place_centered(c, h ./ (d_dimer / 2), d_dimer, box, typeof(e1.x); reflect=true)
     ok && return _at(e1, p1), _at(e2, p2)
-    refl(x) = x < 0 ? -x : x > box ? 2box - x : x
-    return _put(e1, map(refl, q1), box), _put(e2, map(refl, q2), box)
+    return _put(e1, map(x -> _reflect(x, box), q1), box), _put(e2, map(x -> _reflect(x, box), q2), box)
 end
 
 # `e` at the Float64 point `q`, converted to its coordinate type once and clamped into [0, box]
@@ -546,17 +572,8 @@ function apply_boundary(e::DiffusingEmitter2D{T}, box_size::Float64, boundary::S
         new_x = mod(new_x, box_size)
         new_y = mod(new_y, box_size)
     else  # reflecting
-        if new_x < 0
-            new_x = -new_x
-        elseif new_x > box_size
-            new_x = 2box_size - new_x
-        end
-        
-        if new_y < 0
-            new_y = -new_y
-        elseif new_y > box_size
-            new_y = 2box_size - new_y
-        end
+        new_x = _reflect(new_x, box_size)
+        new_y = _reflect(new_y, box_size)
     end
     
     # Inside [0, box_size] in T: a Float32 coordinate can round past the wall
@@ -602,23 +619,9 @@ function apply_boundary(e::DiffusingEmitter3D{T}, box_size::Float64, boundary::S
         new_y = mod(new_y, box_size)
         new_z = mod(new_z, box_size)
     else  # reflecting
-        if new_x < 0
-            new_x = -new_x
-        elseif new_x > box_size
-            new_x = 2box_size - new_x
-        end
-        
-        if new_y < 0
-            new_y = -new_y
-        elseif new_y > box_size
-            new_y = 2box_size - new_y
-        end
-        
-        if new_z < 0
-            new_z = -new_z
-        elseif new_z > box_size
-            new_z = 2box_size - new_z
-        end
+        new_x = _reflect(new_x, box_size)
+        new_y = _reflect(new_y, box_size)
+        new_z = _reflect(new_z, box_size)
     end
     
     # Inside [0, box_size] in T: a Float32 coordinate can round past the wall

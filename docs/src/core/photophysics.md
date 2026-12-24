@@ -156,7 +156,8 @@ fluor = GenericFluor(
 )
 ```
 
-The third state is irreversible (absorbing state), representing photobleaching.
+The third state is irreversible (absorbing state), representing photobleaching. Pass `state1=1` to `simulate`
+with such a model: the default starts each molecule at the model's equilibrium, where every one is bleached.
 
 ## Using Photophysics in Simulations
 

@@ -191,7 +191,8 @@ have both frame number and timestamp information, and a SimInfo.
   as in 0.7; for new emitters `photons = p` is `γ = p/dt` with identical output. It is ignored with
   `starting_conditions`, as in 0.7, where `γ` restamps every molecule. Passing both `photons` and
   `γ` throws `ArgumentError`.
-- `override_count::Union{Nothing, Int}=nothing`: Optional override for the number of molecules
+- `override_count::Union{Nothing, Int}=nothing`: Optional override for the number of molecules; ignored, with a
+  warning, when `starting_conditions` is given
 - `camera::Union{Nothing, AbstractCamera}=nothing`: Camera model (default: IdealCamera with 100nm pixels)
   - If `nothing`, creates an IdealCamera of 100 nm pixels, the fewest that cover the box (a box
     within a relative 1e-6 of a whole number of pixels, as Float64 or Float32 rounding leaves
@@ -212,8 +213,10 @@ integer multiple of `dt` (rounded to the nearest step count), `camera_exposure` 
 frame period (capped at the frame period), `t_max` under one frame period (one frame is
 simulated), Vector `starting_conditions` with repeated track_id (latest record per track), a
 `DiffusionState` whose molecules' populations this `monomer_mobility` no longer has (each
-keeps its D and class), dimers without a matching partner (converted to monomers), and a
-passed camera that reaches outside the box (its pixels outside the box stay empty).
+keeps its D and class), dimers without a matching partner (converted to monomers), a vector
+or SMLD start whose molecules are not `ndims`-dimensional (they keep their dimension) or lie
+outside the box (they stay there until a step moves them in), `override_count` with
+`starting_conditions` (ignored), and a passed camera that reaches outside the box (its pixels outside the box stay empty).
 
 # Returns
 - `Tuple{BasicSMLD, SimInfo}`: (smld, info)
@@ -303,6 +306,9 @@ function simulate(params::DiffusionSMLMConfig;
     if starting_conditions === nothing
         emitters = build_emitters(params, record_photons, override_count)
     else
+        override_count === nothing || @warn string(
+            "simulate: override_count is ignored with starting_conditions, which set the ",
+            "molecules of the run") maxlog=1
         s = _start(starting_conditions, params, γ, rate_source)
         prior_D, prior_class, prior_mix, sim_params = s.D, s.class, s.mix, s.sim_params
         rate_source = s.rate_source
@@ -423,7 +429,8 @@ Kept through 0.7.x; whether it stays public is decided for 0.8.0.
 - `state::Symbol=:monomer`: Initial state (:monomer or :dimer)
 
 # Returns
-- `Vector{<:AbstractDiffusingEmitter}`: Vector of diffusing emitters
+- `Vector{<:AbstractDiffusingEmitter}`: Vector of diffusing emitters. An `Emitter2D` or `Emitter3D`, which has no
+  dataset or track_id, gets dataset 1 and a track_id above the largest in `emitters`, in input order.
 
 # Example
 ```julia
@@ -438,8 +445,11 @@ smld, info = simulate(params; starting_conditions=diffusing_emitters)
 """
 function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, photons::Float64=1000.0, state::Symbol=:monomer)
     diffusing_emitters = Vector{Union{DiffusingEmitter2D{Float64}, DiffusingEmitter3D{Float64}}}()
+    has_id(e) = e isa Union{Emitter2DFit, Emitter3DFit}
+    last_id = maximum(e -> has_id(e) ? e.track_id : 0, emitters; init=0)
     
-    for (i, e) in enumerate(emitters)
+    for e in emitters
+        track_id = has_id(e) ? e.track_id : (last_id = Base.Checked.checked_add(last_id, 1))
         if isa(e, Emitter2D) || isa(e, Emitter2DFit)
             # Create a new diffusing emitter from the static one
             diffusing_e = DiffusingEmitter2D{Float64}(
@@ -447,8 +457,8 @@ function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, phot
                 photons,            # Photons
                 0.0,                # Initial timestamp
                 1,                  # Initial frame
-                e.dataset,          # Dataset
-                e.track_id,         # ID
+                has_id(e) ? e.dataset : 1,   # Dataset
+                track_id,           # ID
                 state,              # Initial state
                 nothing             # No partner initially
             )
@@ -460,8 +470,8 @@ function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, phot
                 photons,            # Photons
                 0.0,                # Initial timestamp
                 1,                  # Initial frame
-                e.dataset,          # Dataset
-                e.track_id,         # ID
+                has_id(e) ? e.dataset : 1,   # Dataset
+                track_id,           # ID
                 state,              # Initial state
                 nothing             # No partner initially
             )
@@ -562,7 +572,7 @@ function create_smld(emitters::Vector{<:AbstractDiffusingEmitter}, camera::Abstr
         emitters,
         camera,
         max_frame,       # nframes based on camera framerate
-        1,               # ndatasets
+        maximum(e -> e.dataset, emitters; init=1),  # molecules a run starts from keep their dataset
         metadata
     )
 end
@@ -577,7 +587,9 @@ Extract emitters from a specific frame.
 - `frame_num::Int`: Frame number to extract
 
 # Returns
-- `BasicSMLD`: New SMLD containing only emitters from the specified frame
+- `BasicSMLD`: New SMLD containing only emitters from the specified frame. They keep their frame number, and the
+  SMLD keeps the frame count of `smld`, so `gen_images` of it renders every frame, all blank but this one. For the
+  image of frame `k` alone, call `gen_images(smld, psf; frames=[k])`.
 """
 function get_frame(smld::BasicSMLD, frame_num::Int)
     # Filter emitters by frame
@@ -587,7 +599,7 @@ function get_frame(smld::BasicSMLD, frame_num::Int)
     return BasicSMLD(
         frame_emitters,
         smld.camera,
-        1,  # Single frame
+        smld.n_frames,  # the emitters keep their frame number
         smld.n_datasets,
         copy(smld.metadata)
     )

@@ -57,7 +57,7 @@ camera = IdealCamera(128, 128, 0.1)  # 128×128 pixels, 100nm pixels
 # Run simulation with parameters
 smld_noisy, info = simulate(
     params,
-    pattern=Nmer2D(n=6, d=0.2),  # hexamer with 200nm diameter
+    pattern=Nmer3D(n=6, d=0.2),  # hexamer with 200nm diameter
     molecule=GenericFluor(1e4, [-10.0 10.0; 0.5 -0.5]),  # fluorophore model
     camera=camera
 )
