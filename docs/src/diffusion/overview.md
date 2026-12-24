@@ -289,10 +289,10 @@ To quantify the formation of dimers over time:
 each molecule and frame, it counts the fraction of records with `state == :dimer`, then averages
 over molecules. Only `frame`, `track_id`, and `state` are needed, and record order does not affect
 the result. Molecules of different datasets are told apart, so several runs joined with
-`merge_smld(...; adjust_datasets=true)` of SMLMData can be analyzed together, here and below. The
-parts of a continued run can also be joined one after the other with `adjust_frames=true`: the
-fraction is then that of the run in one piece. The lifetime needs times, which start at 0 again in
-each part, so it takes only parts joined with `adjust_datasets=true`. Through 0.7.3
+`merge_smld(...; adjust_datasets=true)` of SMLMData can be analyzed together, here and below. Join
+the parts of one continued run with `merge_smld(...; adjust_frames=true, adjust_datasets=true)`: the
+fraction is then that of the run in one piece, and the lifetime lacks only the time between two
+parts, so each part needs at least two records of a molecule. Through 0.7.3
 `analyze_dimer_fraction` counted sub-step records divided by two, making the result depend on the
 number of sub-steps and allowing values above 1; with one record per molecule it returned half the
 bound fraction.
