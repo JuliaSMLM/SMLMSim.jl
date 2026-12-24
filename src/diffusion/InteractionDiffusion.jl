@@ -81,6 +81,8 @@ export
     # What molecules feel where they are
     Landscape,
     LineBarriers,
+    MobilityMap,
+    LineBinding,
 
     # Where a run ended, to continue it
     DiffusionState,

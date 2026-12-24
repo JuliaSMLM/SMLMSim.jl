@@ -365,7 +365,10 @@ function simulate(params::DiffusionSMLMConfig;
 
     _warn_pairing(params, emitters, id -> get(track_D, id, params.diff_monomer))
     landscape === nothing || _check_landscape(params, emitters)
-    field = landscape === nothing ? nothing : BarrierField(landscape, params)
+    field = landscape === nothing ? nothing : LandscapeField(landscape, params)
+    # what a structure held in an earlier run is free without one
+    field === nothing && any(e -> e.state == :bound, emitters) &&
+        (emitters = [e.state == :bound ? restamp(e; state=:monomer) : e for e in emitters])
 
     # Store camera-frame emitters
     camera_emitters = Vector{eltype(emitters)}()
