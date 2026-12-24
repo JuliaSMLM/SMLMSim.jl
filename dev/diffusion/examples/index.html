@@ -10,9 +10,9 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.2,          # s⁻¹
-    r_react = 0.01,       # μm
+    r_react = 0.04,       # μm
     d_dimer = 0.05,       # μm
-    dt = 0.01,            # s
+    dt = 0.001,           # s
     t_max = 10.0,         # s
     camera_framerate = 10.0  # fps
 )
@@ -77,7 +77,7 @@ fig[1:2, 4] = Legend(fig,
     &quot;Molecular States&quot;
 )
 
-fig</code></pre><img src="7866e2bf.png" alt="Example block output" width="1000" height="600"/><h2 id="Frame-Integration-for-Time-Lapse-Imaging"><a class="docs-heading-anchor" href="#Frame-Integration-for-Time-Lapse-Imaging">Frame Integration for Time-Lapse Imaging</a><a id="Frame-Integration-for-Time-Lapse-Imaging-1"></a><a class="docs-heading-anchor-permalink" href="#Frame-Integration-for-Time-Lapse-Imaging" title="Permalink"></a></h2><p>This example demonstrates how to use frame integration to create realistic time-lapse microscopy data from diffusion simulations:</p><pre><code class="language-julia hljs">using SMLMSim
+fig</code></pre><img src="adde676c.png" alt="Example block output" width="1000" height="600"/><h2 id="Frame-Integration-for-Time-Lapse-Imaging"><a class="docs-heading-anchor" href="#Frame-Integration-for-Time-Lapse-Imaging">Frame Integration for Time-Lapse Imaging</a><a id="Frame-Integration-for-Time-Lapse-Imaging-1"></a><a class="docs-heading-anchor-permalink" href="#Frame-Integration-for-Time-Lapse-Imaging" title="Permalink"></a></h2><p>This example demonstrates how to use frame integration to create realistic time-lapse microscopy data from diffusion simulations:</p><pre><code class="language-julia hljs">using SMLMSim
 using MicroscopePSFs
 using CairoMakie
 
@@ -88,16 +88,16 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.2,     # μm²/s (moderate diffusion)
     diff_dimer = 0.1,       # μm²/s
     k_off = 0.1,            # s⁻¹
-    r_react = 0.01,         # μm
+    r_react = 0.04,         # μm
     d_dimer = 0.05,         # μm
-    dt = 0.001,             # s (1ms time steps for accurate diffusion)
-    t_max = 5.0,            # s (5 seconds total)
+    dt = 0.0005,            # s (at D = 0.2 μm²/s, a step of half of r_react)
+    t_max = 0.5,            # s (5 frames)
     camera_framerate = 10.0, # fps (10 frames per second)
     camera_exposure = 0.1    # s (100ms exposure time)
 )
 
-# Run simulation
-smld, info = simulate(params)
+# Run simulation: 1e4 photons/s, so 1000 per molecule in each frame, whatever dt is
+smld, info = simulate(params; γ=1e4)
 
 # The camera is the simulation&#39;s own (smld.camera): the fewest 100nm pixels that cover the box
 
@@ -109,6 +109,7 @@ psf = MicroscopePSFs.GaussianPSF(0.15)  # 150nm PSF width
 # modeled in the simulation process, so each frame already includes the positions
 # from all emitters that appeared during the exposure window
 images, img_info = gen_images(smld, psf;
+    support=1.0,          # μm around each position; a Gaussian this narrow has no light beyond it
     bg=5.0,               # background photons per pixel
     poisson_noise=true     # add photon counting noise
 )
@@ -122,10 +123,10 @@ ax = Axis(fig[1, 1],
 )
 
 # Select a frame to display
-frame_to_show = 3  # Changed from 15 to a valid frame index (between 1 and 6)
+frame_to_show = 3
 heatmap!(ax, transpose(images[:, :, frame_to_show]), colormap=:inferno)
 
-fig</code></pre><img src="315fd651.png" alt="Example block output" width="600" height="600"/><p>The simulation already handles motion blur effects in a realistic way:</p><ul><li>The <code>camera_exposure</code> parameter in the simulation determines how long each camera frame integrates photons</li><li>During the exposure window, n<em>sub = camera</em>exposure/dt emitter positions from the same track<em>id are captured, each carrying γ·dt (<code>γ</code> is the emission rate in photons/s, so a frame holds γ·camera</em>exposure photons)</li><li><code>dt</code> sets the sub-steps per frame: camera<em>exposure and 1/camera</em>framerate should be integer multiples of dt (otherwise <code>simulate</code> rounds and warns)</li><li>This naturally creates motion blur effects where fast-moving particles appear more blurred</li><li>The resulting images accurately represent what would be seen in real microscopy experiments</li></ul><h2 id="Analyzing-Dimer-Formation"><a class="docs-heading-anchor" href="#Analyzing-Dimer-Formation">Analyzing Dimer Formation</a><a id="Analyzing-Dimer-Formation-1"></a><a class="docs-heading-anchor-permalink" href="#Analyzing-Dimer-Formation" title="Permalink"></a></h2><p>This example demonstrates how to analyze dimer formation dynamics:</p><pre><code class="language-julia hljs">using SMLMSim
+fig</code></pre><img src="6cdaec70.png" alt="Example block output" width="600" height="600"/><p>The simulation already handles motion blur effects in a realistic way:</p><ul><li>The <code>camera_exposure</code> parameter in the simulation determines how long each camera frame integrates photons</li><li>During the exposure window, n<em>sub = camera</em>exposure/dt emitter positions from the same track<em>id are captured, each carrying γ·dt (<code>γ</code> is the emission rate in photons/s, so a frame holds γ·camera</em>exposure photons)</li><li><code>dt</code> sets the sub-steps per frame: camera<em>exposure and 1/camera</em>framerate should be integer multiples of dt (otherwise <code>simulate</code> rounds and warns)</li><li>This naturally creates motion blur effects where fast-moving particles appear more blurred</li><li>The resulting images accurately represent what would be seen in real microscopy experiments</li></ul><h2 id="Analyzing-Dimer-Formation"><a class="docs-heading-anchor" href="#Analyzing-Dimer-Formation">Analyzing Dimer Formation</a><a id="Analyzing-Dimer-Formation-1"></a><a class="docs-heading-anchor-permalink" href="#Analyzing-Dimer-Formation" title="Permalink"></a></h2><p>This example demonstrates how to analyze dimer formation dynamics:</p><pre><code class="language-julia hljs">using SMLMSim
 using CairoMakie
 
 # Set up simulations with different dissociation rates
@@ -134,6 +135,8 @@ params_stable = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.05,         # s⁻¹ (stable dimers)
+    r_react = 0.04,       # μm
+    dt = 0.001,           # s
     t_max = 20.0          # s
 )
 
@@ -142,6 +145,8 @@ params_unstable = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.5,          # s⁻¹ (unstable dimers)
+    r_react = 0.04,       # μm
+    dt = 0.001,           # s
     t_max = 20.0          # s
 )
 
@@ -173,7 +178,7 @@ lines!(ax, time_unstable, frac_unstable, linewidth=3, color=:red,
 
 axislegend(ax)
 
-fig</code></pre><img src="b1982f1d.png" alt="Example block output" width="800" height="500"/><h2 id="Generating-Microscope-Images"><a class="docs-heading-anchor" href="#Generating-Microscope-Images">Generating Microscope Images</a><a id="Generating-Microscope-Images-1"></a><a class="docs-heading-anchor-permalink" href="#Generating-Microscope-Images" title="Permalink"></a></h2><p>This example shows how to generate microscope images from diffusion simulations:</p><pre><code class="language-julia hljs">using SMLMSim
+fig</code></pre><img src="31e0a430.png" alt="Example block output" width="800" height="500"/><h2 id="Generating-Microscope-Images"><a class="docs-heading-anchor" href="#Generating-Microscope-Images">Generating Microscope Images</a><a id="Generating-Microscope-Images-1"></a><a class="docs-heading-anchor-permalink" href="#Generating-Microscope-Images" title="Permalink"></a></h2><p>This example shows how to generate microscope images from diffusion simulations:</p><pre><code class="language-julia hljs">using SMLMSim
 using CairoMakie
 using MicroscopePSFs
 
@@ -184,16 +189,16 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.2,          # s⁻¹
-    r_react = 0.01,       # μm
+    r_react = 0.04,       # μm
     d_dimer = 0.05,       # μm
-    dt = 0.01,            # s
+    dt = 0.001,           # s
     t_max = 5.0,          # s
     camera_framerate = 10.0,  # fps
     camera_exposure = 0.1     # s
 )
 
-# Run simulation
-smld, info = simulate(params)
+# Run simulation: 1e4 photons/s, so 1000 per molecule in each frame, whatever dt is
+smld, info = simulate(params; γ=1e4)
 
 # The camera is the simulation&#39;s own (smld.camera): the fewest 100nm pixels that cover the box
 
@@ -202,6 +207,7 @@ psf = MicroscopePSFs.GaussianPSF(0.15)  # 150nm PSF width
 
 # Generate images for all molecules
 images_all, img_info_all = gen_images(smld, psf;
+    support=1.0,
     bg=5.0,
     poisson_noise=true
 )
@@ -211,6 +217,7 @@ dimer_smld = get_dimers(smld)
 
 # Generate images showing only dimers
 images_dimers, img_info_dimers = gen_images(dimer_smld, psf;
+    support=1.0,
     bg=5.0,
     poisson_noise=true
 )
@@ -246,7 +253,7 @@ end
 
 # Show frames 10, 20, 30
 frame_indices = [10, 20, 30]
-fig = display_frames(images_all, images_dimers, frame_indices)</code></pre><img src="a4d3e86c.png" alt="Example block output" width="1200" height="800"/><h2 id="Two-Interacting-Particles"><a class="docs-heading-anchor" href="#Two-Interacting-Particles">Two Interacting Particles</a><a id="Two-Interacting-Particles-1"></a><a class="docs-heading-anchor-permalink" href="#Two-Interacting-Particles" title="Permalink"></a></h2><p>This example shows two particles interacting in a small box with reflecting boundary conditions, using the new starting conditions feature to place them at specific initial positions:</p><pre><code class="language-julia hljs">using SMLMSim
+fig = display_frames(images_all, images_dimers, frame_indices)</code></pre><img src="4f4272e1.png" alt="Example block output" width="1200" height="800"/><h2 id="Two-Interacting-Particles"><a class="docs-heading-anchor" href="#Two-Interacting-Particles">Two Interacting Particles</a><a id="Two-Interacting-Particles-1"></a><a class="docs-heading-anchor-permalink" href="#Two-Interacting-Particles" title="Permalink"></a></h2><p>This example shows two particles interacting in a small box with reflecting boundary conditions, using the new starting conditions feature to place them at specific initial positions:</p><pre><code class="language-julia hljs">using SMLMSim
 using CairoMakie
 
 # Set up a minimal simulation with just two particles
@@ -257,7 +264,7 @@ params = DiffusionSMLMConfig(
     k_off = 0.5,          # s⁻¹ (moderate dimer stability)
     r_react = 0.05,       # μm (large reaction radius for demonstration)
     d_dimer = 0.07,       # μm (dimer separation)
-    dt = 0.01,            # s
+    dt = 0.001,           # s
     t_max = 5.0,          # s
     boundary = &quot;reflecting&quot;,  # Reflecting boundaries
     camera_framerate = 10.0   # fps
@@ -321,23 +328,8 @@ ax = Axis(fig[1, 1],
 
 # Plot trajectories with state-dependent coloring
 for (i, traj) in enumerate(trajectories)
-    # Create segments with colors based on state
-    segments_x = []
-    segments_y = []
-    colors = []
-
-    for j in 1:(length(traj.times)-1)
-        push!(segments_x, [traj.x[j], traj.x[j+1]])
-        push!(segments_y, [traj.y[j], traj.y[j+1]])
-        push!(colors, traj.states[j] == :monomer ? :blue : :red)
-    end
-
-    # Plot each segment with appropriate color
-    for j in 1:length(segments_x)
-        lines!(ax, segments_x[j], segments_y[j],
-               color=colors[j], linewidth=2,
-               label=j==1 ? &quot;Particle $(traj.id)&quot; : nothing)
-    end
+    colors = [state == :monomer ? :blue : :red for state in traj.states]
+    lines!(ax, traj.x, traj.y, color=colors, linewidth=1)
 
     # Mark starting position
     scatter!(ax, [traj.x[1]], [traj.y[1]],
@@ -366,4 +358,4 @@ Legend(fig[1, 2], legend_elements, legend_labels, &quot;States&quot;)
 # Set axis limits with some padding
 limits!(ax, -0.05, 1.05, -0.05, 1.05)
 
-fig</code></pre><img src="b9422189.png" alt="Example block output" width="700" height="600"/></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../overview/">« Overview</a><a class="docs-footer-nextpage" href="../rules/">Placement and Continuation Rules »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 24 December 2026 02:32">Thursday 24 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+fig</code></pre><img src="9fa2ae5e.png" alt="Example block output" width="700" height="600"/></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../overview/">« Overview</a><a class="docs-footer-nextpage" href="../rules/">Placement and Continuation Rules »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 24 December 2026 14:12">Thursday 24 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
