@@ -6,6 +6,10 @@ ref_distance(e1::DiffusingEmitter2D{T}, e2::DiffusingEmitter2D{T}) where {T} =
     sqrt((e1.x - e2.x)^2 + (e1.y - e2.y)^2)
 ref_distance(e1::DiffusingEmitter3D{T}, e2::DiffusingEmitter3D{T}) where {T} =
     sqrt((e1.x - e2.x)^2 + (e1.y - e2.y)^2 + (e1.z - e2.z)^2)
+# whether two emitters are within formation distance, by the package's own distance
+within(e1, e2, r, period=nothing) = let ID = SMLMSim.InteractionDiffusion
+    ID._sep(ID._pos(e1), ID._pos(e2), period) < r
+end
 
 @testset "Diffusion SMLM" begin
     # Create diffusion simulation parameters
@@ -373,7 +377,7 @@ end
                   DiffusingEmitter2D{Float64}(1.5, 1.0, 100.0, 0.0, 1, 1, 3, :dimer, 4),
                   DiffusingEmitter2D{Float64}(1.53, 1.0, 100.0, 0.0, 1, 1, 4, :monomer, nothing)]
         smldo = @test_logs (:warn, r"without a matching dimer partner") match_mode=:any simulate(
-            static_params(dt=1.25e-3, k_off=0.0, r_react=1e-6, t_max=0.02);
+            static_params(dt=1.25e-3, k_off=0.0, r_react=0.0, t_max=0.02);
             starting_conditions=orphan, camera=cam32)[1]
         @test all(nrec(smldo, f) == 3 * 8 for f in 1:smldo.n_frames)
         @test all(e -> e.state == :monomer && e.partner_id === nothing, smldo.emitters)
@@ -653,7 +657,7 @@ end
         mix = [(0.85, 0.0), (0.05, 0.08), (0.10, 0.38)]
         Random.seed!(7)
         p = DiffusionSMLMConfig(density=2000 / 400.0, box_size=20.0, diff_monomer=0.1, diff_dimer=0.0,
-            r_react=1e-6, dt=0.01, t_max=0.02, camera_framerate=50.0, camera_exposure=0.02,
+            r_react=0.0, dt=0.01, t_max=0.02, camera_framerate=50.0, camera_exposure=0.02,
             monomer_mobility=mix)
         smld, _ = simulate(p; override_count=2000, γ=500.0, camera=IdealCamera(1:200, 1:200, 0.1))
         Ds = collect(values(smld.metadata["monomer_D"]))
@@ -697,40 +701,14 @@ end
             es = smld.emitters
             (length(es), sum(e -> e.x, es), sum(e -> e.y, es), sum(e -> e.photons, es), count(e -> e.state == :dimer, es))
         end
-        # At d_dimer > r_react, so that the unbinding rule (partners placed at least r_react apart) leaves the run
-        # unchanged: #37 alone gives these values. Recorded on Julia 1.13.0 after #37's periodic straddle fix (a bound
-        # pair straddling the boundary used to jump by half the box and now moves by one step); with that fix reverted
-        # the run gives #36's values (97880c1) exactly, (8283.839490125389, 8070.38335464744, 4340) mixed and
-        # (8276.434380304116, 8283.7469648201, 5408) default. The default sums moved by -72.0 (x) and +8.0 (y) to
-        # within rounding, whole half-boxes (box 2), with the counts unchanged; in the mixed run the corrected
-        # positions change a later reaction, so its dimer records go from 4340 to 4368. The counts (records, photons,
-        # dimer records) are compared exactly, the x/y sums at rtol 1e-12, and the default
-        # path exactly against pair_mobility = :fixed in one run. Within a version bucket
-        # the recordings reproduce bitwise (1.11.9, 1.12.7 and 1.13.0 identical; 1.10 on its
-        # own recording), so 1e-12 relative (about 1e-8 µm on a sum near 8000) leaves room
-        # only for summation-order rounding (below 1e-14 relative for 8000 terms) and
-        # catches any single coordinate moved by more than ~1e-8 µm.
-        # #39's periodic formation wrap then moved each x sum by +2.0, one box (only formation records change, each
-        # by whole boxes), counts and y sums unchanged: 8320.62946819797 and 8204.434380304117 before it.
-        # #39's cross-edge formation (formation measures the partner's minimum image, so monomers within r_react
-        # across the edge form a pair) then changed both runs from the first such pair on, records and photons
-        # unchanged: before it (8322.62946819797, 8056.226513683971, 4368) mixed and (8206.434380304117,
-        # 8291.7469648201, 5408) default. Over 40 seeds the default's mean dimer records are unchanged (5268.5 before,
-        # 5270.0 after, sd 210), and over 300 paired seeds (Claude reviewer on 1d66d0a) the default moved +1.7 +- 11.7
-        # dimer records: this seed's drop is an unlucky seed, not a bias. The mixed run moved +25 +- 11, the intended
-        # increase from immobile edge molecules now pairing across the edge.
-        # Julia 1.11 changed randn's tail (|x| > 3.654, Random's randn_unlikely: log(rand()) became log1p(-rand())),
-        # so the same seed draws other tail values on Julia 1.10, and from the first one on the run is another
-        # realization, not a rounding of this one: with seed 20260929 the 1197th randn() is -4.0516 on 1.10.11 and
-        # -3.7271 on 1.11 to 1.13. Through bcdf645 that moved only the x/y sums on 1.10 (#36: at most 4.1e-5
-        # relative), and after the cross-edge formation it changes a reaction (default dimer records 5082 on 1.10,
-        # 4940 on 1.11 to 1.13). Julia 1.11.9, 1.12.7 and 1.13.0 give the values below bitwise; 1.10 is compared with
-        # its own recording, on 1.10.11.
+        # A seeded run recorded when pairing became independent of the step, to notice an unintended change. Julia 1.11
+        # changed randn's tail, so 1.10 is compared with its own recording. The counts (records, photons, dimer
+        # records) are compared exactly, the sums of x and y at rtol 1e-12
         GOLD_MIXED, GOLD_DEFAULT = VERSION >= v"1.11-" ?
-            ((8000, 8385.313194760132, 8175.549707151786, 4000.0, 4112),
-             (8000, 8274.516046954606, 8176.357746324857, 4000.0, 4940)) :
-            ((8000, 8385.313194760132, 8174.792548048816, 4000.0, 4112),
-             (8000, 8217.95446278314, 8072.305616310379, 4000.0, 5082))
+            ((8000, 8290.677620143297, 8220.376086049677, 4000.0, 4528),
+             (8000, 8364.505121561784, 8225.283785759631, 4000.0, 6166)) :
+            ((8000, 8217.86043510231, 8302.281502613783, 4000.0, 4700),
+             (8000, 8364.505121561784, 8234.644066852656, 4000.0, 6166))
         matches_gold(r, g) = r[1] == g[1] && r[4] == g[4] && r[5] == g[5] &&
                              isapprox(r[2], g[2]; rtol=1e-12) &&
                                  isapprox(r[3], g[3]; rtol=1e-12)
@@ -757,7 +735,8 @@ end
             end
             n_mixed = 0
             n_formed = 0
-            n_bad = 0
+            n_moved = 0      # the immobile partner moved
+            n_swung = 0      # the mobile partner of a pair seen in both records moved
             n_bad_form = 0
             for (id, r) in recs
                 sort!(r, by = e -> e.timestamp)
@@ -769,7 +748,8 @@ end
                     if r[k-1].state == :dimer && r[k].partner_id == r[k-1].partner_id
                         n_mixed += 1
                         jp = findfirst(e -> e.timestamp == r[k-1].timestamp, pr)
-                        (pos(r[k]) == pos(r[k-1]) && pos(pr[j]) == pos(pr[jp])) || (n_bad += 1)
+                        pos(r[k]) == pos(r[k-1]) || (n_moved += 1)
+                        pos(pr[j]) == pos(pr[jp]) || (n_swung += 1)
                     elseif r[k-1].state == :monomer
                         # Formation record: the immobile partner stays; the other is d_dimer away unless a
                         # boundary may have acted (a pair near a box edge is skipped)
@@ -782,7 +762,9 @@ end
                 end
             end
             @test n_mixed > 0
-            @test n_bad == 0
+            @test n_moved == 0
+            # a pair that breaks and meets again within a step (k_off dt = 0.0005) stands in another direction
+            @test n_swung <= 0.002 * n_mixed
             @test n_formed > 0
             @test n_bad_form == 0
 
@@ -1038,7 +1020,7 @@ end
         sd, _ = simulate(pd; override_count=12, γ=1e4, camera=cam32)
         e1 = extract_end_state(sd)
         @test any(e -> e.state == :dimer, e1.emitters)
-        @test !issorted([e.track_id for e in e1.emitters])
+        @test issorted([e.track_id for e in e1.emitters])   # a step keeps the molecules in order
         e2 = extract_end_state(e1)
         @test e2.emitters == e1.emitters
 
@@ -1046,7 +1028,7 @@ end
         selfd = [DiffusingEmitter2D{Float64}(1.0, 1.0, 100.0, 0.0, 1, 1, 1, :dimer, 1),
                  DiffusingEmitter2D{Float64}(1.5, 1.0, 100.0, 0.0, 1, 1, 2, :monomer, nothing)]
         ss = @test_logs (:warn, r"without a matching dimer partner") match_mode=:any simulate(
-            static_params(dt=1.25e-3, k_off=0.0, r_react=1e-6, t_max=0.02);
+            static_params(dt=1.25e-3, k_off=0.0, r_react=0.0, t_max=0.02);
             starting_conditions=selfd, camera=cam32)[1]
         @test all(e -> e.state == :monomer && e.partner_id === nothing, ss.emitters)
         @test all(nrec(ss, f) == 2 * 8 for f in 1:ss.n_frames)
@@ -1213,7 +1195,7 @@ end
                 continue
             end
             n_tried += 1
-            (d64(m1, m2, L, bnd) < 0.05 || ID.can_dimerize(m1, m2, 0.05, ID._period(prm))) && (n_close += 1)
+            (d64(m1, m2, L, bnd) < 0.05 || within(m1, m2, 0.05, ID._period(prm))) && (n_close += 1)
             (inbox(m1, L) && inbox(m2, L)) || (n_out += 1)
             # the rule's anchor: under :min the immobile member; both immobile, the lower track_id
             if pm_ == :min && (D1 == 0 || D2 == 0)
@@ -1276,7 +1258,7 @@ end
             a, b = f(Float32, p, 1, nd), f(Float32, q, 2, nd)
             swap && ((a, b) = (b, a))
             m1, m2 = ID._unbind(a, b, prm, 0.0, 0.0)
-            @test m1 === a && m2 === b && !ID.can_dimerize(m1, m2, 0.05)
+            @test m1 === a && m2 === b && !within(m1, m2, 0.05)
         end
         # property: no pair that dissociation returns is within formation distance, kept or moved. Pairs within a
         # few units in the last place of r_react, near the low corner of a reflecting box or across a periodic
@@ -1297,14 +1279,14 @@ end
             D1, D2 = rand(((0.0, 0.3), (0.3, 0.0), (0.0, 0.0), (0.3, 0.3)))
             m1, m2 = ID._unbind(a, b, prm, D1, D2)
             m1 === a && m2 === b ? (n_kept += 1) : (n_moved += 1)
-            ID.can_dimerize(m1, m2, 0.05, ID._period(prm)) && (n_recap += 1)
+            within(m1, m2, 0.05, ID._period(prm)) && (n_recap += 1)
         end
         @test n_kept > 1000 && n_moved > 1000 && n_recap == 0
         # Float32 partners at 99.88 and 99.89 in a 99.9 reflecting box, and pairs across the periodic boundary
         for nd in (2, 3), pm_ in (:fixed, :min)
             prm = (r_react = 0.05, pair_mobility = pm_, box_size = 99.9, boundary = "reflecting")
             m1, m2 = ID._unbind(f(Float32, (99.88, 50.0, 50.0), 1, nd), f(Float32, (99.89, 50.0, 50.0), 2, nd), prm, 0.0, 0.3)
-            @test inbox(m1, 99.9) && inbox(m2, 99.9) && !ID.can_dimerize(m1, m2, 0.05)
+            @test inbox(m1, 99.9) && inbox(m2, 99.9) && !within(m1, m2, 0.05)
             prm = (r_react = 0.05, pair_mobility = pm_, box_size = 10.0, boundary = "periodic")
             for (x1, x2) in ((9.99, 0.005), (0.005, 9.99))
                 a, b = f(Float64, (x1, 5.0, 5.0), 1, nd), f(Float64, (x2, 5.0, 5.0), 2, nd)
@@ -1342,7 +1324,7 @@ end
         b = DiffusingEmitter2D{Float64}(0.05, 0.04, 100.0, 0.0, 1, 1, 2, :monomer, nothing)
         unfit = Ref(false)
         r = @test_logs ID._unbind(a, b, tiny, 0.3, 0.3, unfit)
-        @test all(e -> 0 <= e.x <= 0.08 && e.y == 0.04, r) && !ID.can_dimerize(r[1], r[2], 0.05) && !unfit[]
+        @test all(e -> 0 <= e.x <= 0.08 && e.y == 0.04, r) && !within(r[1], r[2], 0.05) && !unfit[]
         a = DiffusingEmitter2D{Float64}(0.01, 0.02, 100.0, 0.0, 1, 1, 1, :monomer, nothing)
         b = DiffusingEmitter2D{Float64}(0.03, 0.02, 100.0, 0.0, 1, 1, 2, :monomer, nothing)
         r = @test_logs ID._unbind(a, b, merge(tiny, (box_size = 0.04,)), 0.3, 0.3, unfit)
@@ -1375,10 +1357,11 @@ end
         # docs/src/diffusion/rules.md, Distance: monomers within r_react across the periodic edge form a pair (0.7.1
         # measured the plain difference and never formed one), placed from the minimum image: a mobile pair
         # d_dimer apart about the edge, an anchored pair (:min, track 1 immobile) keeping the anchor; 2D and 3D,
-        # Float32 and Float64, both partner orders
+        # Float32 and Float64, both partner orders. Here and below the pair's own motion is off, so that it stays
+        # where it forms for the rest of the step
         for nd in (2, 3), T in (Float32, Float64), (x1, x2) in ((0.99, 0.01), (0.01, 0.99)), pm_ in (:fixed, :min)
             prm = DiffusionSMLMConfig(box_size=1.0, boundary="periodic", r_react=0.05, d_dimer=0.03, diff_monomer=0.3,
-                                      ndims=nd, pair_mobility=pm_)
+                                      ndims=nd, pair_mobility=pm_, k_off=0.0, diff_dimer=0.0, diff_dimer_rot=0.0)
             a, b = f(T, (x1, 0.5, 0.5), 1, nd), f(T, (x2, 0.5, 0.5), 2, nd)
             out = ID.update_system([a, b], prm, 0.001; track_D=Dict(1 => 0.0))
             o1, o2 = out[findfirst(e -> e.track_id == 1, out)], out[findfirst(e -> e.track_id == 2, out)]
@@ -1400,15 +1383,13 @@ end
             @test all(e -> e.state == :dimer && all(isfinite, ID._coords(e)) && inbox(e, L), out)
             @test isapprox(d64(out[1], out[2], L, "periodic"), 0.03; atol=4 * sqrt(nd) * eps(T) * max(1, L))
         end
-        # coincident partners form along +x about their position, with no random draw
+        # coincident partners form along +x about their position
         for nd in (2, 3), T in (Float32, Float64), bnd in ("periodic", "reflecting")
-            prm = DiffusionSMLMConfig(box_size=1.0, boundary=bnd, r_react=0.05, d_dimer=0.03, ndims=nd)
+            prm = DiffusionSMLMConfig(box_size=1.0, boundary=bnd, r_react=0.05, d_dimer=0.03, ndims=nd, k_off=0.0, diff_dimer=0.0, diff_dimer_rot=0.0)
             a, b = f(T, (0.5, 0.5, 0.5), 1, nd), f(T, (0.5, 0.5, 0.5), 2, nd)
-            Random.seed!(68); r0 = rand(); Random.seed!(68)
             out = ID.update_system([a, b], prm, 0.001)
-            @test rand() == r0
-            @test ID._coords(out[1]) == ID._coords(f(T, (0.5 - 0.015, 0.5, 0.5), 1, nd)) &&
-                  ID._coords(out[2]) == ID._coords(f(T, (0.5 + 0.015, 0.5, 0.5), 2, nd))
+            @test all(isapprox.(ID._coords(out[1]), (0.485, 0.5, 0.5)[1:nd]; atol=4eps(T))) &&
+                  all(isapprox.(ID._coords(out[2]), (0.515, 0.5, 0.5)[1:nd]; atol=4eps(T)))
         end
         # docs/src/diffusion/rules.md, Orientation: whatever the displacement, the positions are finite and inside
         # the box and the bond is d_dimer by minimum image; its direction is exact whenever the displacement is
@@ -1436,7 +1417,7 @@ end
         for T in (Float32, Float64), nd in (2, 3), k in [1:nd; 0], δ in tinies(T), (lo, bnd) in starts,
             rev in (false, true), pm_ in (:fixed, :min), D1 in (0.0, 0.3)
             prm = DiffusionSMLMConfig(box_size=1.0, boundary=bnd, r_react=0.05, d_dimer=0.03, diff_monomer=0.3,
-                                      ndims=nd, pair_mobility=pm_)
+                                      ndims=nd, pair_mobility=pm_, k_off=0.0, diff_dimer=0.0, diff_dimer_rot=0.0)
             axes = k == 0 ? (1:nd) : (k:k)
             ps = ntuple(i -> ntuple(j -> j in axes ? (i == 1 ? lo : δ) : 0.5, nd), 2)
             p1, p2 = rev ? reverse(ps) : ps
@@ -1489,7 +1470,8 @@ end
             rev in (false, true), pm_ in (:fixed, :min)
             prm = DiffusionSMLMConfig(box_size=1.0, boundary=bnd, r_react=0.05,
                                       d_dimer=0.03, ndims=nd,
-                                      k_off=1e6, diff_monomer=0.3, pair_mobility=pm_)
+                                      k_off=1e6, diff_monomer=0.3, pair_mobility=pm_,
+                                      diff_dimer=0.0, diff_dimer_rot=0.0)   # still until it breaks
             axes = k == 0 ? (1:nd) : (k:k)
             ps = ntuple(i -> ntuple(j -> j in axes ? (i == 1 ? lo : δ) : 0.5, nd), 2)
             p1, p2 = rev ? reverse(ps) : ps
@@ -1540,12 +1522,12 @@ end
         @test isempty(fails)
         isempty(fails) || foreach(println, first(fails, 10))
         # docs/src/diffusion/rules.md, Distance: a normal displacement never measures as zero. (0,0,0) and 1e-200 on
-        # each axis are sqrt(3)e-200 apart, so they do not form at r_react 1e-201
+        # each axis are sqrt(3)e-200 apart, so at rest they do not form at r_react 1e-201
         a, b = f(Float64, (0.0, 0.0, 0.0), 1, 3), f(Float64, (1e-200, 1e-200, 1e-200), 2, 3)
         @test isapprox(ID._sep(ID._pos(a), ID._pos(b), nothing), sqrt(3) * 1e-200; rtol=4eps())
         for bnd in ("periodic", "reflecting")
-            prm = DiffusionSMLMConfig(box_size=1.0, boundary=bnd, r_react=1e-201, d_dimer=0.03, ndims=3)
-            @test !ID.can_dimerize(a, b, 1e-201, ID._period(prm))
+            prm = DiffusionSMLMConfig(box_size=1.0, boundary=bnd, r_react=1e-201, d_dimer=0.03, ndims=3, diff_monomer=0.0)
+            @test !within(a, b, 1e-201, ID._period(prm))
             @test all(e -> e.state == :monomer, ID.update_system([a, b], prm, 0.001))
         end
         # docs/src/diffusion/rules.md, Orientation: a bound 3D pair closer than 1e-19, coincident included, steps to
@@ -1571,10 +1553,11 @@ end
         end
         @test isempty(fails)
         isempty(fails) || foreach(println, first(fails, 10))
-        # docs/src/diffusion/rules.md, A bound pair and the box: formation and the bound
-        # step place once in Float64, so a Float32 pair is its Float64 twin (the same
-        # coordinate values) converted to Float32 once, each end clamped into the box
-        function twin_check!(fails, tg, es32, prm, L, seed; track_D=nothing)
+        # docs/src/diffusion/rules.md, A bound pair and the box: the bound step places once in
+        # Float64, so a Float32 pair is its Float64 twin (the same coordinate values) converted
+        # to Float32 once, each end clamped into the box. A pair that forms is placed twice in
+        # its step, where it forms and at the end, so its twin agrees to rounding (`ulps`)
+        function twin_check!(fails, tg, es32, prm, L, seed; track_D=nothing, ulps=0)
             es64 = [restamp64(e) for e in es32]
             Random.seed!(seed); o32 = ID.update_system(es32, prm, 0.001; track_D=track_D)
             Random.seed!(seed); o64 = ID.update_system(es64, prm, 0.001; track_D=track_D)
@@ -1582,7 +1565,8 @@ end
                 e32, e64 = o32[findfirst(e -> e.track_id == id, o32)],
                     o64[findfirst(e -> e.track_id == id, o64)]
                 want = map(x -> ID._inbox(Float32, x, L), Float64.(ID._coords(e64)))
-                all(isfinite, ID._coords(e32)) && ID._coords(e32) == want ||
+                near(x, y) = (d = abs(Float64(x) - y); min(d, L - d) <= ulps * eps(Float32(L)))
+                all(isfinite, ID._coords(e32)) && all(near.(ID._coords(e32), want)) ||
                     push!(fails, "$tg: track $id $(ID._coords(e32)) != $want")
             end
             return o32
@@ -1601,8 +1585,8 @@ end
             L in (1.0, 100.000001), trial in 1:400, bound in (false, true)
             prm = DiffusionSMLMConfig(box_size=L, boundary=bnd, r_react=0.05, d_dimer=0.03,
                                       ndims=nd, k_off=0.0,
-                                      diff_monomer=0.3, diff_dimer=0.1, diff_dimer_rot=0.5,
-                                          pair_mobility=pm_)
+                                      diff_monomer=0.3, diff_dimer=bound ? 0.1 : 0.0,
+                                      diff_dimer_rot=bound ? 0.5 : 0.0, pair_mobility=pm_)
             wrap(x) = bnd == "periodic" ? mod(x, L) : clamp(x, 0.0, L)
             a = ntuple(_ -> L * rand(), nd)
             off = bound ? (w = randn(nd); 0.03 .* w ./ sqrt(sum(abs2, w))) :
@@ -1613,7 +1597,7 @@ end
                          [f(Float32, p1, 1, nd), f(Float32, p2, 2, nd)]
             tg = "twin $nd D $bnd $pm_ D1=$D1 L=$L bound=$bound trial $trial"
             n_twin += 1
-            o = twin_check!(fails, tg, es, prm, L, n_twin; track_D=Dict(1 => D1, 2 => 0.3))
+            o = twin_check!(fails, tg, es, prm, L, n_twin; track_D=Dict(1 => D1, 2 => 0.3), ulps=bound ? 0 : 4)
             bound || (n_formed += all(e -> e.state == :dimer, o))
         end
         @test n_twin == 2 * 2 * 2 * 2 * 2 * 400 * 2
@@ -1623,10 +1607,11 @@ end
         # Codex's example: Float32 monomers (0.99, 0.5) and (0.999, 0.5) in a periodic unit
         # box
         prm = DiffusionSMLMConfig(box_size=1.0, boundary="periodic", r_react=0.05,
-                                  d_dimer=0.03, pair_mobility=:fixed)
+                                  d_dimer=0.03, pair_mobility=:fixed, k_off=0.0, diff_dimer=0.0, diff_dimer_rot=0.0)
         out = ID.update_system([f(Float32, (0.99, 0.5), 1, 2),
                                 f(Float32, (0.999, 0.5), 2, 2)], prm, 0.001)
-        @test (out[1].x, out[2].x) == (0.9795f0, 0.009500011f0)
+        @test out[1].x ≈ 0.9795f0 atol = 2eps(1f0)
+        @test out[2].x ≈ 0.009500011f0 atol = 2eps(1f0)
         # Claude's example: a Float32 bound pair at x = 100 and 1e-6 in a periodic box of
         # 100.000001
         prm = DiffusionSMLMConfig(box_size=100.000001, boundary="periodic", r_react=0.05,
@@ -1640,10 +1625,10 @@ end
         # Codex's overflow cases: finite, inside the box, and the Float64 twin converted
         # once
         prm = DiffusionSMLMConfig(box_size=3e38, boundary="periodic", r_react=1e31,
-                                  d_dimer=1e30)
+                                  d_dimer=1e30, k_off=0.0, diff_dimer=0.0, diff_dimer_rot=0.0)
         o = twin_check!(fails, "overflow formation",
                         [f(Float32, (2f38, 0f0), 1, 2), f(Float32, (2f38, 0f0), 2, 2)],
-                        prm, 3e38, 1)
+                        prm, 3e38, 1; ulps=4)
         @test all(e -> e.state == :dimer && inbox(e, 3e38), o)
         prm = DiffusionSMLMConfig(box_size=3e38, boundary="periodic", r_react=1e31,
                                   d_dimer=1e30, k_off=0.0,
@@ -1655,17 +1640,17 @@ end
         @test all(e -> e.state == :dimer && inbox(e, 3e38), o)
         @test isempty(fails)
         isempty(fails) || foreach(println, first(fails, 10))
-        # formation allocates nothing beyond a step in which nothing forms (warmed; two monomers, mobile or with
-        # track 1 immobile)
+        # formation allocates nothing beyond a step in which nothing forms, but for the lists of events and path points (warmed; two
+        # monomers, mobile or with track 1 immobile)
         step_allocs(es, prm, tD) = @allocated ID.update_system(es, prm, 0.001; track_D=tD)
         for nd in (2, 3), T in (Float32, Float64), bnd in ("periodic", "reflecting"), pm_ in (:fixed, :min),
             tD in (Dict{Int,Float64}(), Dict(1 => 0.0))
             prm = DiffusionSMLMConfig(box_size=1.0, boundary=bnd, r_react=0.05, d_dimer=0.03, ndims=nd,
-                                      pair_mobility=pm_)
+                                      pair_mobility=pm_, k_off=0.0)
             forming = [f(T, (0.5, 0.5, 0.5), 1, nd), f(T, (0.52, 0.5, 0.5), 2, nd)]
             apart = [f(T, (0.5, 0.5, 0.5), 1, nd), f(T, (0.8, 0.5, 0.5), 2, nd)]
             step_allocs(forming, prm, tD); step_allocs(apart, prm, tD)
-            @test step_allocs(forming, prm, tD) <= step_allocs(apart, prm, tD)
+            @test step_allocs(forming, prm, tD) <= step_allocs(apart, prm, tD) + 2048
         end
 
         # Under :fixed a split closer than r_react spreads both partners about their midpoint, moving an immobile
@@ -1715,7 +1700,7 @@ end
         @test hx.metadata["rate_source"] == "γ"
 
         # B1. a run without a mixture stores no per-track D, so a changed diff_monomer applies at every hop
-        pm(D) = static_params(dt=1.25e-3, t_max=0.05, diff_monomer=D, r_react=1e-6)
+        pm(D) = static_params(dt=1.25e-3, t_max=0.05, diff_monomer=D, r_react=0.0)
         Random.seed!(43)
         r1, _ = simulate(pm(0.5); override_count=3, camera=cam32)
         r2, _ = simulate(pm(0.5); starting_conditions=r1, camera=cam32)
@@ -1893,7 +1878,7 @@ end
         sb, _ = simulate(cfg(); γ=1e4, override_count=4, camera=cam32)
         Random.seed!(62)
         sl, _ = simulate(static_params(dt=0.005, t_max=0.03, box_size=5.0, diff_monomer=0.3, monomer_mobility=[(0.5, 0.0), (0.5, 0.2)],
-                                       r_react=1e-6); γ=1e4, override_count=4, camera=cam32)
+                                       r_react=0.0); γ=1e4, override_count=4, camera=cam32)
         for C in (SMLMSim.SMLMData.cat_smld([sb, sl]), SMLMSim.SMLMData.merge_smld([sb, sl]))
             x = @test_logs((:warn, r"extract_end_state is deprecated"),
                            (:warn, r"provenance unknown"), extract_end_state(C))
@@ -1936,8 +1921,8 @@ end
             rr = rand(rng, (0.5, 2.0)) * d
             tol = 4 * sqrt(N) * eps(T) * max(1.0, L)
             prm = DiffusionSMLMConfig(ndims=N, box_size=L, boundary=refl ? "reflecting" : "periodic", d_dimer=d,
-                                      r_react=rr, diff_monomer=0.3, diff_dimer=0.1, diff_dimer_rot=0.5, k_off=0.0,
-                                      pair_mobility=:min)
+                                      r_react=rr, diff_monomer=0.3, diff_dimer=0.0, diff_dimer_rot=0.0, k_off=0.0,
+                                      pair_mobility=:min)   # the pair stays where it forms
             tg = "trial $trial T=$T N=$N $(refl ? "refl" : "per") d=$d L=$(round(L, sigdigits=4))"
             a = ntuple(_ -> near(T, L), N)
             v = unit(Tuple(randn(rng, N)))
@@ -1982,7 +1967,9 @@ end
                 js = refl ? (0,) : (-1, 0, 1)
                 vv = ntuple(k -> Float64(argmin(abs, big(b[k]) - big(a[k]) + j * big(L) for j in js)), N)
                 if !refl
-                    # placed once in Float64, each end wrapped and converted once
+                    # each end wrapped, at rest from there to the end of the step; a bond longer than half the box has
+                    # another minimum image, and no place to keep
+                    all(k -> d * abs(unit(vv)[k]) <= L / 2 - tol, 1:N) || continue
                     tally(:mobile_periodic)
                     c = (Float64.(a) .+ img) ./ 2
                     h = ID._half_bond(vv, d / 2)
@@ -1990,8 +1977,8 @@ end
                         inside(p, T, L) || push!(fails, "$tg: periodic formation outside the box")
                         any(x -> x < 0 || x > L, r) && tally(:mobile_periodic_wrapped)
                         want = ntuple(k -> Float64(ID._inbox(T, mod(r[k], L), L)), N)
-                        p == want ||
-                            push!(fails, "$tg: periodic formation is not placed once")
+                        all(k -> abs(mi(p[k] - want[k], L)) <= tol, 1:N) ||
+                            push!(fails, "$tg: periodic formation is not in its place")
                     end
                     continue
                 end
@@ -2018,10 +2005,11 @@ end
                 pb = DiffusionSMLMConfig(ndims=N, box_size=L, boundary="reflecting", d_dimer=d, r_react=rr, diff_monomer=0.3,
                                          diff_dimer=0.5 * L^2, diff_dimer_rot=0.5, k_off=0.0)
                 Random.seed!(trial)
-                out = ID.update_system(es, pb, 0.001; track_D=Dict(1 => 0.3, 2 => 0.3))
+                # (the monomers' own D, unused while bound, is small so that a small box does not cut the step in parts)
+                out = ID.update_system(es, pb, 0.001; track_D=Dict(1 => 1e-6, 2 => 1e-6))
                 p1, p2 = pos(out[1]), pos(out[2])
                 inside(p1, T, L) && inside(p2, T, L) || push!(fails, "$tg: bound outside")
-                # the proposed step, before the box rule: update_system draws the dissociation rand() first,
+                # the proposed step, before the box rule: update_system draws the time of the break first,
                 # then the bound step's translation and rotation, and rounds to the coordinate type
                 Random.seed!(trial); rand()
                 c0, h0 = ID._bound_step(pos(es[1]), pos(es[2]), pb.diff_dimer, pb.diff_dimer_rot, d, 0.001,
@@ -2112,9 +2100,10 @@ end
             @test all(abs.(mi.(pos(out[e.track_id]) .- pos(e), 10.0)) .< 0.1) && all(c -> 0 <= c <= 10.0, pos(out[e.track_id]))
         end
         @test isapprox(sqrt(sum(abs2, mi.(pos(out[2]) .- pos(out[1]), 10.0))), 0.05; atol=1e-12)
-        # Claude: apply_boundary ends inside the box in Float32 (Float32(0.1) lies above 0.1)
+        # Claude: a molecule put into the box ends inside the box in Float32 (Float32(0.1) lies above 0.1)
         for bnd in ("reflecting", "periodic"), p in ((0.1f0, 0.05f0), (0.1f0, 0.05f0, 0.1f0))
-            @test all(c -> 0 <= c <= 0.1, pos(ID.apply_boundary(mk(Float32, p, 1, :monomer, nothing), 0.1, bnd)))
+            prm = DiffusionSMLMConfig(box_size=0.1, boundary=bnd)
+            @test all(c -> 0 <= c <= 0.1, pos(ID._put(mk(Float32, p, 1, :monomer, nothing), ID._into_box(Float64.(p), prm), 0.1)))
         end
         # item 9: under :fixed, one warning per run when a bound pair has an immobile member, pointing to :min
         cfgw(pm) = DiffusionSMLMConfig(density=50.0, box_size=1.0, diff_monomer=0.3, monomer_mobility=[(1.0, 0.0)],
@@ -2348,7 +2337,7 @@ SMLMSim.extract_end_state(w::WrappedDiffusionRun) = SMLMSim.extract_end_state(w.
         Random.seed!(5)
         smld, info = simulate(cfg(5); γ=5e4)
         # the new start warns nothing
-        @test_logs (:warn, r"too long for r_react") simulate(cfg(5); starting_conditions=info.end_state)
+        @test_logs simulate(cfg(5); starting_conditions=info.end_state)
         Random.seed!(6)
         old, _ = @test_logs (:warn, r"output records .* is deprecated") match_mode=:any (
             simulate(cfg(5); starting_conditions=smld, γ=5e4))

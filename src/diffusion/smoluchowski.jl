@@ -203,14 +203,11 @@ have both frame number and timestamp information, and a SimInfo.
     that lie outside the box can never hold a molecule (`simulate` warns, naming them)
 - Additional keywords are ignored with a warning naming them. This use is deprecated
   and will throw in 0.8.0. Through 0.7.3 additional keywords were ignored silently.
-- Dissociation uses the per-step probability `k_off * dt`. If it exceeds 1, `simulate`
-  warns: every bound pair dissociates at the next step, giving a mean lifetime of `dt` seconds
-  rather than `1/k_off`. The output is unchanged. Through 0.7.3 this saturation was silent.
 
 # Warnings
-Each warns once in every run it applies to, and the run goes on by the stated rule: a `dt` too long for
-`r_react`, or a `d_dimer` not larger than `r_react`, so that `dt` decides how often molecules pair (see
-[`DiffusionSMLMConfig`](@ref)), `camera_exposure` or the frame period not an
+Each warns once in every run it applies to, and the run goes on by the stated rule: an `r_react`
+above 0 and below 0.001 μm, at which molecules still pair, a `d_dimer`
+not larger than `r_react` with `k_bind = Inf`, so that pairs hardly ever come apart (see [`DiffusionSMLMConfig`](@ref)), `camera_exposure` or the frame period not an
 integer multiple of `dt` (rounded to the nearest step count), `camera_exposure` longer than the
 frame period (capped at the frame period), `t_max` under one frame period (one frame is
 simulated), Vector `starting_conditions` with repeated track_id (latest record per track), a
@@ -260,10 +257,6 @@ function simulate(params::DiffusionSMLMConfig;
 
     if !isempty(kwargs)
         @warn "simulate(::DiffusionSMLMConfig): ignored keywords: $(join(keys(kwargs), ", ")); extra keywords are deprecated and will throw in 0.8.0"
-    end
-
-    if params.k_off * params.dt > 1
-        @warn "k_off=$(params.k_off) s⁻¹ and dt=$(params.dt) s give k_off * dt=$(params.k_off * params.dt) > 1; every bound pair dissociates at the next step, so the mean lifetime is dt=$(params.dt) s rather than 1/k_off=$(1 / params.k_off) s"
     end
 
     photons !== nothing && γ !== nothing &&
@@ -366,7 +359,7 @@ function simulate(params::DiffusionSMLMConfig;
                      "keep a γ rate) for fresh draws")
     end
 
-    _warn_binding_step(params, emitters, id -> get(track_D, id, params.diff_monomer))
+    _warn_pairing(params, emitters, id -> get(track_D, id, params.diff_monomer))
 
     # Store camera-frame emitters
     camera_emitters = Vector{eltype(emitters)}()

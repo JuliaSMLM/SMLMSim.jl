@@ -3,6 +3,25 @@
 These rules state what the diffusion simulation guarantees when a pair forms, moves while bound and dissociates,
 and when a run continues from an earlier one. The code cites them by section, and the tests assert each clause.
 
+## The step
+
+Within a step molecules move freely from event to event. An event is a pair that forms or a pair that breaks; events are
+taken in the order of their times, and the molecules of each go on from there for the rest of the step.
+- A step that changes the separation of two molecules by more than an eighth of the box on an axis (standard deviation) is
+  cut into equal parts, at most 1000, and each part is taken as a step of its own. The process is the same.
+- Two free molecules pair at the first time their paths come within `r_react` (`k_bind = Inf`), or at the rate `k_bind`
+  while they are within it.
+- Each molecule has one path: Brownian motion between where it is and where it ends the step, with the points between drawn
+  when they are needed and then kept. All tests of a molecule see the same path.
+- A pair is tested by halving the time as long as the two paths can come within `r_react` (but for a chance below 1e-6). For a
+  first touch the halving ends when the path is short against `r_react` (a spread of a quarter of it), and the touch and
+  its time are drawn as for a flat wall. For a binding rate it ends when a pair would form in the time left once or less,
+  and the chances to pair are drawn one by one.
+- Distances are taken in the box: to the nearest copy under periodic boundaries, and folded off the walls of a reflecting box.
+- A pair breaks at the rate `k_off`, after at least a millionth of the step, which bounds the number of events.
+- With `r_react = 0` no pair forms.
+- The molecules keep their order in the output.
+
 ## Pair placement
 
 ### Distance
@@ -13,13 +32,12 @@ Formation and dissociation measure one distance between two partners, from their
   into the result;
 - then the Euclidean norm of those differences, scaled so that no normal difference squares to zero.
 
-It is the same in either partner order. A pair forms when this distance is below `r_react`, so two monomers across a
-periodic edge form a pair as anywhere else (0.7.1 measured the plain difference, and such a pair never formed).
-Dissociation measures the same distance, so a pair it leaves in place is not within formation distance, unless its
-placement cannot fit (Dissociation, below).
+It is the same in either partner order, so two monomers across a periodic edge form a pair as anywhere else (0.7.1
+measured the plain difference, and such a pair never formed). Dissociation measures the same distance, so a pair it
+leaves in place is not within `r_react`, unless its placement cannot fit (Dissociation, below).
 
-**Orientation.** Formation, a bound step and a split each orient the pair along this
-displacement, in Float64 (the per-axis differences above, never a position rounded to the
+**Orientation.** Formation (along the separation at which the partners meet), a bound step and a split each orient the
+pair along this displacement, in Float64 (the per-axis differences above, never a position rounded to the
 coordinate type), and each leaves both partners finite and inside `[0, box_size]` in the
 coordinate type.
 - **Formation** places the partners `d_dimer` apart by minimum image, to within rounding,
@@ -114,6 +132,10 @@ The construction cannot fit when its fit test fails:
 - periodic: some `s·|u_k| > box_size/2`.
 
 **Under `:fixed`**, a split that moves an immobile member counts toward the one warning per run above.
+
+**With a finite `k_bind`** none of the above applies. The partners start along the bond, at the distance of a point drawn uniformly
+from the disk (2D) or ball (3D) of radius `r_react`, about the pair's midpoint, or from the partner that stays under
+`:min`, then wrapped or folded into the box.
 
 ### Definitions
 

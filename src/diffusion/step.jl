@@ -1,5 +1,5 @@
-# One physics step of a diffusion run: `update_system` (at the end), and what it uses: distances,
-# orientation, placement, boundaries, diffusion, binding and unbinding.
+# One physics step of a diffusion run: `update_system` (at the end), and what it uses: distances, orientation, placement,
+# boundaries, the bound step, and the events of a step in the order of their times. When two molecules pair: pairing.jl.
 
 # The angles of the Float64 displacement `v`: ϕ = atan(v2, v1), and in 3D θ = atan(hypot(v1, v2), v3), so nothing
 # is squared and a tiny nonzero displacement keeps its direction (docs/src/diffusion/rules.md, Orientation); +x
@@ -17,151 +17,6 @@ function _half_bond(v::NTuple{3,Float64}, r::Float64)
     all(iszero, v) && return (r, 0.0, 0.0)
     ϕ, θ = _angles(v)
     return (r * sin(θ) * cos(ϕ), r * sin(θ) * sin(ϕ), r * cos(θ))
-end
-
-"""
-    can_dimerize(e1::AbstractDiffusingEmitter, e2::AbstractDiffusingEmitter, r_react::Float64, period=nothing)
-
-Check if two emitters can form a dimer: both are monomers and their distance is below `r_react`. The
-distance is measured in Float64 from the stored coordinates, each axis's difference rounded once, to the
-minimum image when `period` is the box size of periodic boundaries (docs/src/diffusion/rules.md, Distance);
-dissociation measures the same distance, so a pair it leaves in place cannot pass this check, unless its
-placement cannot fit (the partners then stay where they are).
-
-# Arguments
-- `e1::AbstractDiffusingEmitter`: First emitter
-- `e2::AbstractDiffusingEmitter`: Second emitter
-- `r_react::Float64`: Reaction radius in microns
-- `period::Union{Nothing,Float64}=nothing`: The box size under periodic boundaries (`_period(params)`), or
-  `nothing` for the plain difference
-
-# Returns
-- `Bool`: True if emitters can form a dimer
-"""
-function can_dimerize(e1::AbstractDiffusingEmitter, e2::AbstractDiffusingEmitter, r_react::Float64,
-                      period::Union{Nothing,Float64}=nothing)
-    e1.state == :monomer &&
-    e2.state == :monomer &&
-    _sep(_pos(e1), _pos(e2), period) < r_react
-end
-
-"""
-    should_dissociate(e::AbstractDiffusingEmitter, k_off::Float64, dt::Float64)
-
-Check if a dimer should dissociate based on stochastic rate.
-
-# Arguments
-- `e::AbstractDiffusingEmitter`: Emitter to check
-- `k_off::Float64`: Dissociation rate (s⁻¹)
-- `dt::Float64`: Time step (s)
-
-# Returns
-- `Bool`: True if dimer should dissociate
-"""
-function should_dissociate(e::AbstractDiffusingEmitter, k_off::Float64, dt::Float64)
-    e.state == :dimer && rand() < k_off * dt
-end
-
-"""
-    dissociate(e::DiffusingEmitter2D, emitters::Vector{<:AbstractDiffusingEmitter})
-
-Create two new monomers from a dimer.
-
-# Arguments
-- `e::DiffusingEmitter2D`: Emitter part of a dimer
-- `emitters::Vector{<:AbstractDiffusingEmitter}`: All emitters in the system
-
-# Returns
-- `Tuple{DiffusingEmitter2D, DiffusingEmitter2D}`: Two new emitters in monomer state
-"""
-function dissociate(e::DiffusingEmitter2D{T}, emitters::Vector{<:AbstractDiffusingEmitter}) where T <: AbstractFloat
-    # Find partner
-    if isnothing(e.partner_id)
-        error("Emitter is not part of a dimer")
-    end
-    
-    partner_idx = findfirst(em -> em.track_id == e.partner_id, emitters)
-    if isnothing(partner_idx)
-        error("Partner emitter not found")
-    end
-    
-    partner = emitters[partner_idx]
-    
-    # Create new monomer emitters at same positions
-    m1 = DiffusingEmitter2D{T}(
-        e.x, e.y,           # Position
-        e.photons,          # Photons
-        e.timestamp,        # Timestamp
-        e.frame,            # Frame
-        e.dataset,          # Dataset
-        e.track_id,          # ID
-        :monomer,           # State
-        nothing             # Partner ID
-    )
-    
-    m2 = DiffusingEmitter2D{T}(
-        partner.x, partner.y,  # Position
-        partner.photons,       # Photons
-        partner.timestamp,     # Timestamp
-        partner.frame,         # Frame
-        partner.dataset,       # Dataset
-        partner.track_id,       # ID
-        :monomer,              # State
-        nothing                # Partner ID
-    )
-    
-    return (m1, m2)
-end
-
-"""
-    dissociate(e::DiffusingEmitter3D, emitters::Vector{<:AbstractDiffusingEmitter})
-
-Create two new monomers from a 3D dimer.
-
-# Arguments
-- `e::DiffusingEmitter3D`: Emitter part of a dimer
-- `emitters::Vector{<:AbstractDiffusingEmitter}`: All emitters in the system
-
-# Returns
-- `Tuple{DiffusingEmitter3D, DiffusingEmitter3D}`: Two new emitters in monomer state
-"""
-function dissociate(e::DiffusingEmitter3D{T}, emitters::Vector{<:AbstractDiffusingEmitter}) where T <: AbstractFloat
-    # Find partner
-    if isnothing(e.partner_id)
-        error("Emitter is not part of a dimer")
-    end
-    
-    partner_idx = findfirst(em -> em.track_id == e.partner_id, emitters)
-    if isnothing(partner_idx)
-        error("Partner emitter not found")
-    end
-    
-    partner = emitters[partner_idx]
-    
-    # Create new monomer emitters at same positions
-    m1 = DiffusingEmitter3D{T}(
-        e.x, e.y, e.z,      # Position
-        e.photons,          # Photons
-        e.timestamp,        # Timestamp
-        e.frame,            # Frame
-        e.dataset,          # Dataset
-        e.track_id,         # ID
-        :monomer,           # State
-        nothing             # Partner ID
-    )
-    
-    m2 = DiffusingEmitter3D{T}(
-        partner.x, partner.y, partner.z,  # Position
-        partner.photons,                  # Photons
-        partner.timestamp,                # Timestamp
-        partner.frame,                    # Frame
-        partner.dataset,                  # Dataset
-        partner.track_id,                 # ID
-        :monomer,                         # State
-        nothing                           # Partner ID
-    )
-    
-    return (m1, m2)
 end
 
 # Separation of freshly dissociated partners with coordinates of type T: r_react plus a margin that
@@ -243,8 +98,8 @@ end
     _unbind(m1, m2, params, D1, D2, unfit=nothing)
 
 Place two freshly dissociated monomers at least `params.r_react` apart along their pair axis (the
-minimum-image distance under periodic boundaries), so that the formation check (`can_dimerize`) cannot
-re-capture them at the next step only because `d_dimer < r_react`. The distance is formation's (`_sep`, in
+minimum-image distance under periodic boundaries), so that they are not within formation
+distance only because `d_dimer < r_react`. The distance is formation's (`_sep`, in
 Float64 from the stored coordinates, each axis rounded once) with the minimum image under periodic
 boundaries; partners `r_react` or more apart by it are returned unchanged. Under `pair_mobility = :min` an immobile member (both
 immobile: the lower `track_id`, see `_anchor`) keeps its position and the other is placed from it
@@ -253,12 +108,12 @@ immobile: the lower `track_id`, see `_anchor`) keeps its position and the other 
 reflecting box, or wrapped under periodic boundaries. Every placed coordinate is inside the box in the
 coordinate type, and the separation carries a margin in that precision (`_unbind_spacing`), so Float32
 partners are also beyond `r_react` after conversion. When that placement cannot fit along the pair's axis
-(docs/src/diffusion/rules.md, Dissociation), the partners are left where `dissociate` put them (0.7.1's
+(docs/src/diffusion/rules.md, Dissociation), the partners are left where the bond held them (0.7.1's
 behaviour) and `unfit[]` is set, from which `simulate` warns once per run. Draws no random numbers and
 changes positions only.
 
 # Arguments
-- `m1, m2`: The monomers returned by `dissociate`
+- `m1, m2`: The partners as monomers, where the bond held them
 - `params`: Simulation parameters (`r_react`, `pair_mobility`, `box_size`, `boundary`)
 - `D1, D2::Float64`: Monomer diffusion coefficients of `m1` and `m2`
 - `unfit::Union{Nothing,Base.RefValue{Bool}}=nothing`: Set to `true` when the placement cannot fit
@@ -276,73 +131,6 @@ function _unbind(m1::E, m2::E, params, D1::Real, D2::Real,
     ok && return (_at(m1, q1), _at(m2, q2))
     unfit === nothing || (unfit[] = true)
     return (m1, m2)
-end
-
-"""
-    diffuse(e::DiffusingEmitter2D, diff_coef::Float64, dt::Float64)
-
-Create a new emitter with updated position based on Brownian motion.
-
-# Arguments
-- `e::DiffusingEmitter2D`: Emitter to update
-- `diff_coef::Float64`: Diffusion coefficient (μm²/s)
-- `dt::Float64`: Time step (s)
-
-# Returns
-- `DiffusingEmitter2D`: New emitter with updated position
-"""
-function diffuse(e::DiffusingEmitter2D{T}, diff_coef::Float64, dt::Float64) where T <: AbstractFloat
-    σ = sqrt(2 * diff_coef * dt)
-    
-    # Apply Brownian motion
-    new_x = e.x + rand(Normal(0, σ))
-    new_y = e.y + rand(Normal(0, σ))
-    
-    # Create new emitter with updated position
-    DiffusingEmitter2D{T}(
-        new_x, new_y,       # Updated position
-        e.photons,          # Photons
-        e.timestamp + dt,   # Updated timestamp
-        e.frame,            # Frame
-        e.dataset,          # Dataset
-        e.track_id,         # ID
-        e.state,            # State
-        e.partner_id        # Partner ID
-    )
-end
-
-"""
-    diffuse(e::DiffusingEmitter3D, diff_coef::Float64, dt::Float64)
-
-Create a new 3D emitter with updated position based on Brownian motion.
-
-# Arguments
-- `e::DiffusingEmitter3D`: Emitter to update
-- `diff_coef::Float64`: Diffusion coefficient (μm²/s)
-- `dt::Float64`: Time step (s)
-
-# Returns
-- `DiffusingEmitter3D`: New emitter with updated position
-"""
-function diffuse(e::DiffusingEmitter3D{T}, diff_coef::Float64, dt::Float64) where T <: AbstractFloat
-    σ = sqrt(2 * diff_coef * dt)
-    
-    # Apply Brownian motion
-    new_x = e.x + rand(Normal(0, σ))
-    new_y = e.y + rand(Normal(0, σ))
-    new_z = e.z + rand(Normal(0, σ))
-    
-    # Create new emitter with updated position
-    DiffusingEmitter3D{T}(
-        new_x, new_y, new_z,  # Updated position
-        e.photons,            # Photons
-        e.timestamp + dt,     # Updated timestamp
-        e.frame,              # Frame
-        e.dataset,            # Dataset
-        e.track_id,           # ID
-        e.state,              # State
-        e.partner_id          # Partner ID
-    )
 end
 
 # The bound step's Float64 geometry: the center of `p1` and `p2` (the Float64 positions of
@@ -476,8 +264,7 @@ end
 # (docs/src/diffusion/rules.md, A bound pair and the box), in Float64 from the stored
 # coordinates and the partner's minimum image, oriented along the Float64 displacement `v`
 # from `e1` to `e2`, each end converted to the coordinate type once: an anchored pair keeps
-# the anchor at its stored position and places the other partner `d_dimer` from it along the
-# axis to its minimum image, or leaves it where it was when that cannot fit; a mobile pair
+# the anchor at its stored position and places the other partner `d_dimer` from it along `v`, or leaves it where it was when that cannot fit; a mobile pair
 # is placed `d_dimer/2` either side of the midpoint, each end wrapped into the box under
 # periodic boundaries, or in a reflecting box with an end outside moved to its midpoint
 # shifted inward just enough (each end reflected on its own when it cannot fit). Internal.
@@ -490,7 +277,7 @@ function _place_pair(e1::E, e2::E, anchor::Union{Nothing,Int}, v::NTuple{N,Float
     if anchor !== nothing
         fixed, mover = anchor == e1.track_id ? (e1, e2) : (e2, e1)
         a = _pos(fixed)
-        u = _dir(_dispv(a, _pos(mover), _period(params)))
+        u = _dir(anchor == e1.track_id ? v : .-v)
         ok, q = _place_from(a, u, params.d_dimer, box, reflecting, T)
         p = ok ? q : _coords(mover)
         return anchor == e1.track_id ? (_at(d1, _coords(e1)), _at(d2, p)) :
@@ -534,123 +321,239 @@ end
 _put(e::AbstractDiffusingEmitter, q::NTuple{N,Float64}, box::Float64) where {N} =
     _at(e, map(x -> _inbox(typeof(e.x), x, box), q))
 
-"""
-    apply_boundary(e::AbstractDiffusingEmitter, box_size::Float64, boundary::String)
+# One step in continuous time. Molecules move freely from event to event; an event is a pair that forms, where two paths
+# meet (pairing.jl), or a pair that breaks. Events are taken in the order of their times, and the molecules of each go on
+# from there.
 
-Throws an error: an emitter type without its own method has no boundary rule. Define
-`apply_boundary` for a new emitter type.
-"""
-function apply_boundary(e::AbstractDiffusingEmitter, box_size::Float64, boundary::String)
-    error("No boundary method implemented for $(typeof(e))")
+# At the time `t` of a step the molecules `i` and `j` pair (`:forms`), their pair breaks (`:breaks`), or the test whether
+# they pair goes on from there (`:look`), having stopped at an earlier event of one of them. An event holds only while
+# neither molecule has been in another one: `gi` and `gj` are their counts of events. Internal.
+struct PairEvent
+    t::Float64
+    kind::Symbol
+    i::Int
+    j::Int
+    gi::Int
+    gj::Int
 end
 
-"""
-    apply_boundary(e::DiffusingEmitter2D, box_size::Float64, boundary::String)
-
-Apply boundary conditions to a 2D emitter.
-
-# Arguments
-- `e::DiffusingEmitter2D`: Emitter to apply boundary to
-- `box_size::Float64`: Simulation box size in microns
-- `boundary::String`: Boundary condition type ("periodic" or "reflecting")
-
-# Returns
-- `DiffusingEmitter2D`: New emitter with position constrained to the box
-"""
-function apply_boundary(e::DiffusingEmitter2D{T}, box_size::Float64, boundary::String) where T <: AbstractFloat
-    new_x = e.x
-    new_y = e.y
-    
-    if boundary == "periodic"
-        new_x = mod(new_x, box_size)
-        new_y = mod(new_y, box_size)
-    else  # reflecting
-        new_x = _reflect(new_x, box_size)
-        new_y = _reflect(new_y, box_size)
-    end
-    
-    # Inside [0, box_size] in T: a Float32 coordinate can round past the wall
-    new_x, new_y = _inbox(T, Float64(new_x), box_size), _inbox(T, Float64(new_y), box_size)
-
-    # Only create a new emitter if the position changed
-    if new_x != e.x || new_y != e.y
-        return DiffusingEmitter2D{T}(
-            new_x, new_y,      # Updated position
-            e.photons,         # Photons
-            e.timestamp,       # Timestamp
-            e.frame,           # Frame
-            e.dataset,         # Dataset
-            e.track_id,        # ID
-            e.state,           # State
-            e.partner_id       # Partner ID
-        )
-    else
-        return e
-    end
+# The molecules during one step. For each: `e`, as it was at the time `t0` of its last event; `D`, its monomer diffusion
+# coefficient; `partner`, the index of its partner if bound, else 0; `gen`, its count of events; and if it is free its path,
+# not put into the box: `p`, where it was at `t0`, `q`, where it ends the step, `known`, the points between drawn so far,
+# in the order of time, and `reach`, how far from `p` it can get (but for a chance below 1e-6) plus half of r_react.
+# `next` is the time of the first pairing found for it so far. `events` are those to come, the next one last. Internal.
+struct StepState{N,E}
+    e::Vector{E}
+    D::Vector{Float64}
+    t0::Vector{Float64}
+    p::Vector{NTuple{N,Float64}}
+    q::Vector{NTuple{N,Float64}}
+    known::Vector{Vector{Tuple{Float64,NTuple{N,Float64}}}}
+    reach::Vector{Float64}
+    next::Vector{Float64}
+    partner::Vector{Int}
+    gen::Vector{Int}
+    events::Vector{PairEvent}
 end
 
-"""
-    apply_boundary(e::DiffusingEmitter3D, box_size::Float64, boundary::String)
-
-Apply boundary conditions to a 3D emitter.
-
-# Arguments
-- `e::DiffusingEmitter3D`: Emitter to apply boundary to
-- `box_size::Float64`: Simulation box size in microns
-- `boundary::String`: Boundary condition type ("periodic" or "reflecting")
-
-# Returns
-- `DiffusingEmitter3D`: New emitter with position constrained to the box
-"""
-function apply_boundary(e::DiffusingEmitter3D{T}, box_size::Float64, boundary::String) where T <: AbstractFloat
-    new_x = e.x
-    new_y = e.y
-    new_z = e.z
-    
-    if boundary == "periodic"
-        new_x = mod(new_x, box_size)
-        new_y = mod(new_y, box_size)
-        new_z = mod(new_z, box_size)
-    else  # reflecting
-        new_x = _reflect(new_x, box_size)
-        new_y = _reflect(new_y, box_size)
-        new_z = _reflect(new_z, box_size)
-    end
-    
-    # Inside [0, box_size] in T: a Float32 coordinate can round past the wall
-    new_x, new_y, new_z = _inbox(T, Float64(new_x), box_size), _inbox(T, Float64(new_y), box_size),
-                          _inbox(T, Float64(new_z), box_size)
-
-    # Only create a new emitter if the position changed
-    if new_x != e.x || new_y != e.y || new_z != e.z
-        return DiffusingEmitter3D{T}(
-            new_x, new_y, new_z,  # Updated position
-            e.photons,            # Photons
-            e.timestamp,          # Timestamp
-            e.frame,              # Frame
-            e.dataset,            # Dataset
-            e.track_id,           # ID
-            e.state,              # State
-            e.partner_id          # Partner ID
-        )
-    else
-        return e
-    end
-end
-
-# Under :fixed, note in `flag` a pair step (formation, bound motion or dissociation) that moved an immobile member. Internal.
-function _note_immobile!(flag, params::DiffusionSMLMConfig, D1, D2, e1, e2, d1, d2)
-    (flag === nothing || params.pair_mobility != :fixed) && return nothing
-    ((D1 == 0 && _coords(d1) != _coords(e1)) || (D2 == 0 && _coords(d2) != _coords(e2))) && (flag[] = true)
+# (behind those of the same time, so that a `:look` comes after the event it stopped at)
+function _push_event!(s::StepState, t::Float64, kind::Symbol, i::Int, j::Int)
+    ev = PairEvent(t, kind, i, j, s.gen[i], s.gen[j])
+    insert!(s.events, searchsortedfirst(s.events, ev; by=x -> -x.t), ev)
     return nothing
+end
+
+# A point at the time f (0 to 1) of a Brownian path from p to q whose variance is v on each axis
+_on_path(p::NTuple{N,Float64}, q::NTuple{N,Float64}, f::Float64, v::Float64) where {N} =
+    ntuple(k -> p[k] + f * (q[k] - p[k]) + sqrt(v * f * (1 - f)) * randn(), Val(N))
+
+# Where the path of the free molecule `i` is at the time `t` of a step of length `dt`, drawn between its neighbors in time
+# and kept
+function _at_time!(s::StepState, i::Int, t::Float64, dt::Float64)
+    (t <= s.t0[i] || s.D[i] == 0) && return s.p[i]
+    t >= dt && return s.q[i]
+    known = s.known[i]
+    n = searchsortedfirst(known, (t, s.p[i]); by=first)
+    n <= length(known) && known[n][1] == t && return known[n][2]
+    ta, a = n == 1 ? (s.t0[i], s.p[i]) : known[n-1]
+    tb, b = n > length(known) ? (dt, s.q[i]) : known[n]
+    x = _on_path(a, b, (t - ta) / (tb - ta), 2 * (s.D[i] * (tb - ta)))
+    isempty(known) && (known = s.known[i] = sizehint!(similar(known, 0), 16))    # the empty list is shared
+    insert!(known, n, (t, x))
+    return x
+end
+
+# Whether the free molecules `i` and `j` start too far apart to meet: a quick test that leaves out nearly all pairs. The
+# margin covers the rounding of the difference
+function _far_apart(s::StepState, i::Int, j::Int, params)
+    v, L = s.p[j] .- s.p[i], params.box_size
+    params.boundary == "reflecting" || (v = v .- L .* round.(v ./ L))
+    return sum(abs2, v) > (s.reach[i] + s.reach[j] + 1e-12 * L)^2
+end
+
+# Test whether the free molecules `i` and `j` pair between the time `t` and the end of the step, or, if one of them has an
+# earlier pairing in view, until then
+function _test_pair!(s::StepState, rule::PairingRule, i::Int, j::Int, t::Float64, params, dt::Float64)
+    _far_apart(s, i, j, params) && return nothing
+    stop = min(s.next[i] > t ? s.next[i] : Inf, s.next[j] > t ? s.next[j] : Inf)
+    a, b = _at_time!(s, i, t, dt), _at_time!(s, j, t, dt)
+    tp, forms = _first_pairing!(s, rule, i, j, t, dt, a, b, s.q[i], s.q[j], stop, params, dt)
+    if forms
+        s.next[i], s.next[j] = min(stop, tp), min(stop, tp)
+        _push_event!(s, tp, :forms, i, j)
+    elseif isfinite(tp)
+        _push_event!(s, tp, :look, i, j)
+    end
+    return nothing
+end
+
+# Whether the molecules `i` and `j`, at a and b at the time t0 and at a1 and b1 at t1, pair between: `(t, true)` when they do
+# at the time t, `(Inf, false)` when not, and `(t, false)` when the test stopped at the time t, at or after `stop`
+function _first_pairing!(s::StepState, rule::PairingRule, i::Int, j::Int, t0::Float64, t1::Float64, a, b, a1, b1,
+                         stop::Float64, params, dt::Float64)
+    R, τ, D1, D2 = params.r_react, t1 - t0, s.D[i], s.D[j]
+    d0, d1 = _distance(a, b, params), _distance(a1, b1, params)
+    v = 2 * ((D1 + D2) * τ)
+    # how far the distance can change on straight lines, and off them. Off the walls it changes no more than the
+    # separation of the two paths, but a wall can turn one path back and not the other
+    if params.boundary == "reflecting"
+        move = _len(a1 .- a) + _len(b1 .- b)
+        off = STRAY * (sqrt(2 * (D1 * τ)) + sqrt(2 * (D2 * τ)))
+    else
+        move = _len((b1 .- b) .- (a1 .- a))
+        off = STRAY * sqrt(v)
+    end
+    (d0 + d1 - move) / 2 - R > off && return Inf, false
+    t0 >= stop && return t0, false
+    tm = t0 + τ / 2
+    if _short(rule, t0, t1, v, move, R) || !(t0 < tm < t1) || !isfinite(v)
+        t = _try!(s, rule, i, j, t0, t1, d0, d1, v, params, dt)
+        return t, isfinite(t)
+    end
+    am, bm = _at_time!(s, i, tm, dt), _at_time!(s, j, tm, dt)
+    t, forms = _first_pairing!(s, rule, i, j, t0, tm, a, b, am, bm, stop, params, dt)
+    isfinite(t) && return t, forms
+    return _first_pairing!(s, rule, i, j, tm, t1, am, bm, a1, b1, stop, params, dt)
+end
+
+# The molecule `i` is free from the time `t`: draw where it ends the step
+function _set_free!(s::StepState{N}, i::Int, t::Float64, params, dt::Float64) where {N}
+    p, σ = _into_box(_pos(s.e[i]), params), sqrt(2 * (s.D[i] * (dt - t)))      # a molecule can start outside
+    q = ntuple(k -> p[k] + σ * randn(), Val(N))
+    s.p[i], s.q[i] = p, q
+    isempty(s.known[i]) || (s.known[i] = similar(s.known[i], 0))
+    s.reach[i] = _len(q .- p) + STRAY * σ + params.r_react / 2
+    s.t0[i], s.next[i], s.partner[i] = t, Inf, 0
+    return nothing
+end
+
+# The molecules `i` and `j` are a pair from the time `t`: draw when it breaks. The shortest hold, a millionth of the step,
+# bounds the number of events in a step whatever `k_off` is
+function _set_bound!(s::StepState, i::Int, j::Int, t::Float64, params, dt::Float64)
+    s.partner[i], s.partner[j] = j, i
+    s.t0[i] = s.t0[j] = t
+    hold = -log(rand())
+    params.k_off > 0 || return nothing
+    tb = t + max(hold / params.k_off, 1e-6 * dt)
+    tb < dt && _push_event!(s, tb, :breaks, i, j)
+    return nothing
+end
+
+# Move the pair of `i` and `j` on to the time `t`: a rigid bond that translates and rotates, kept in the box
+# (docs/src/diffusion/rules.md, A bound pair and the box). A pair held by an immobile partner stays, with no draws
+function _move_bound!(s::StepState, i::Int, j::Int, t::Float64, params)
+    e1, e2, D1, D2 = s.e[i], s.e[j], s.D[i], s.D[j]
+    _anchor(params, e1, e2, D1, D2) === nothing || return nothing
+    D_pair, D_rot = _pair_motion(params, D1, D2)
+    # the center from the partner's Float64 minimum image, never a rounded one, and the direction from the
+    # minimum-image displacement; then the boundary, in Float64, and each end converted once
+    p1 = _pos(e1)
+    c, h = _bound_step(p1, _image(_pos(e2), p1, params), D_pair, D_rot, params.d_dimer, t - s.t0[i],
+                       _dispv(p1, _pos(e2), _period(params)))
+    s.e[i], s.e[j] = _move_pair(e1, e2, c, h, params.d_dimer, params)
+    return nothing
+end
+
+# Take the event `ev`: the pair forms, by the placement rule, or it breaks and its partners are free, or its test goes on
+function _take_event!(s::StepState, ev::PairEvent, rule::PairingRule, params, dt::Float64, unfit)
+    i, j, t = ev.i, ev.j, ev.t
+    ev.kind === :look && return _test_pair!(s, rule, i, j, t, params, dt)
+    s.gen[i] += 1
+    s.gen[j] += 1
+    if ev.kind === :forms
+        a, b = _into_box(_at_time!(s, i, t, dt), params), _into_box(_at_time!(s, j, t, dt), params)
+        v = _dispv(a, b, _period(params))
+        far = 1 - params.r_react / _len(v)
+        if far > 0      # a first touch: the time was drawn knowing that they touch, the places were not
+            g = s.D[i] / (s.D[i] + s.D[j])
+            a, b = _into_box(a .+ (g * far) .* v, params), _into_box(b .- ((1 - g) * far) .* v, params)
+        end
+        e1, e2 = _put(s.e[i], a, params.box_size), _put(s.e[j], b, params.box_size)
+        s.e[i], s.e[j] = _place_pair(e1, e2, _anchor(params, e1, e2, s.D[i], s.D[j]), v, params)
+        _set_bound!(s, i, j, t, params, dt)
+        return nothing
+    end
+    _move_bound!(s, i, j, t, params)
+    m1 = restamp(s.e[i]; state=:monomer, partner_id=nothing)
+    m2 = restamp(s.e[j]; state=:monomer, partner_id=nothing)
+    s.e[i], s.e[j] = params.r_react > 0 ? _release(rule, m1, m2, params, s.D[i], s.D[j], unfit) : (m1, m2)
+    _set_free!(s, i, t, params, dt)
+    _set_free!(s, j, t, params, dt)
+    params.r_react > 0 || return nothing
+    _test_pair!(s, rule, i, j, t, params, dt)
+    for k in eachindex(s.e), m in (i, j)
+        s.partner[k] == 0 && k != i && k != j && _test_pair!(s, rule, k, m, t, params, dt)
+    end
+    return nothing
+end
+
+# The step itself, but for the timestamps, compiled for the pairing rule and the dimension. `partner` holds the index of each
+# molecule's partner, and holds it after the step
+function _advance(e::Vector{E}, partner::Vector{Int}, D::Vector{Float64}, rule::PairingRule, params, dt::Float64,
+                  unfit, ::NTuple{N,Float64}) where {E,N}
+    n = length(e)
+    points() = Vector{NTuple{N,Float64}}(undef, n)
+    s = StepState{N,E}(copy(e), D, zeros(n), points(), points(), fill(Tuple{Float64,NTuple{N,Float64}}[], n), zeros(n),
+                       fill(Inf, n), partner, zeros(Int, n), PairEvent[])
+    for i in 1:n
+        partner[i] == 0 ? _set_free!(s, i, 0.0, params, dt) : partner[i] > i && _set_bound!(s, i, partner[i], 0.0, params, dt)
+    end
+    if params.r_react > 0
+        for i in 1:n-1, j in i+1:n
+            partner[i] == 0 && partner[j] == 0 && _test_pair!(s, rule, i, j, 0.0, params, dt)
+        end
+    end
+    while !isempty(s.events)
+        ev = pop!(s.events)
+        ev.gi == s.gen[ev.i] && ev.gj == s.gen[ev.j] && _take_event!(s, ev, rule, params, dt, unfit)
+    end
+    for i in 1:n
+        if partner[i] == 0
+            s.e[i] = _put(s.e[i], _into_box(s.q[i], params), params.box_size)
+        elseif partner[i] > i
+            _move_bound!(s, i, partner[i], dt, params)
+        end
+    end
+    return s.e
+end
+
+# Into how many equal parts a step is cut, so that the separation of two molecules changes by at most an eighth of the box in
+# one, on each axis (standard deviation). The motion has no memory, so the result is the same process; in a longer part no two
+# molecules could be told to be too far apart to meet. At most 1000 parts: beyond that only the time it takes grows
+function _parts(D::Vector{Float64}, box::Float64, dt::Float64)
+    length(D) > 1 || return 1
+    x = 2 * (sum(partialsort(D, 1:2; rev=true)) * dt) / (box / 8)^2
+    return x > 1 ? ceil(Int, min(x, 1000.0)) : 1
 end
 
 """
     update_system(emitters::Vector{<:AbstractDiffusingEmitter}, params::DiffusionSMLMConfig, dt::Float64;
                   track_D=nothing, moved_immobile=nothing, split_unfit=nothing)
 
-Update all emitters based on Smoluchowski diffusion dynamics. Monomers diffuse with
-`track_D[track_id]` when the track has an entry, otherwise with `params.diff_monomer`.
+Move all molecules on by the time `dt`. Monomers diffuse with `track_D[track_id]` when the track has an entry,
+otherwise with `params.diff_monomer`, and pair where their paths meet, by the rule `params.k_bind` gives
+(`FirstTouch`, `BindingRate`); pairs move as rigid bodies and break at the rate `params.k_off`, at any time within the
+step. The molecules keep their order.
 
 # Arguments
 - `emitters::Vector{<:AbstractDiffusingEmitter}`: Current emitters state
@@ -671,108 +574,27 @@ function update_system(emitters::Vector{<:AbstractDiffusingEmitter}, params::Dif
                        track_D::Union{Nothing,Dict{Int,Float64}}=nothing,
                        moved_immobile::Union{Nothing,Base.RefValue{Bool}}=nothing,
                        split_unfit::Union{Nothing,Base.RefValue{Bool}}=nothing)
-    monomer_D(id) = track_D === nothing ? params.diff_monomer : get(track_D, id, params.diff_monomer)
-    # Create new array for updated emitters
-    new_emitters = Vector{eltype(emitters)}()
-    
-    # Create a set of IDs that have been processed
-    processed = Set{Int}()
-    
-    # Process all emitters
-    for (i, e1) in enumerate(emitters)
-        e1.track_id in processed && continue
-        
-        if e1.state == :monomer
-            # Check if this monomer forms a dimer with any other monomer
-            found_dimer = false
-            
-            for j in i+1:length(emitters)
-                e2 = emitters[j]
-                e2.track_id in processed && continue
-                e2.state == :monomer || continue
-                
-                if can_dimerize(e1, e2, params.r_react, _period(params))
-                    # Create new dimer pair
-                    D1, D2 = monomer_D(e1.track_id), monomer_D(e2.track_id)
-                    # Under :min an immobile partner keeps its position (both immobile: the lower track_id)
-                    anchor = _anchor(params, e1, e2, D1, D2)
-                    # The placement rule, once in Float64, oriented along the Float64
-                    # minimum-image displacement (+x only when it is exactly zero)
-                    v = _dispv(_pos(e1), _pos(e2), _period(params))
-                    d1, d2 = _place_pair(e1, e2, anchor, v, params)
-                    _note_immobile!(moved_immobile, params, D1, D2, e1, e2, d1, d2)
-                    push!(new_emitters, d1, d2)
-                    push!(processed, e1.track_id, e2.track_id)
-                    found_dimer = true
-                    break
-                end
-            end
-            
-            # If didn't form a dimer, update as monomer
-            if !found_dimer
-                # Apply diffusion
-                new_e = diffuse(e1, monomer_D(e1.track_id), dt)
-                
-                # Apply boundary conditions
-                new_e = apply_boundary(new_e, params.box_size, params.boundary)
-                
-                push!(new_emitters, new_e)
-                push!(processed, e1.track_id)
-            end
-        elseif e1.state == :dimer && !(e1.track_id in processed)
-            # Check for dissociation
-            if should_dissociate(e1, params.k_off, dt)
-                # Find partner and create two new monomers
-                m1, m2 = dissociate(e1, emitters)
-                D1, D2 = monomer_D(m1.track_id), monomer_D(m2.track_id)
-                u1, u2 = _unbind(m1, m2, params, D1, D2, split_unfit)
-                _note_immobile!(moved_immobile, params, D1, D2, m1, m2, u1, u2)
-                m1, m2 = u1, u2
-                
-                # Apply diffusion to each new monomer
-                m1 = diffuse(m1, monomer_D(m1.track_id), dt)
-                m2 = diffuse(m2, monomer_D(m2.track_id), dt)
-                
-                # Apply boundary conditions
-                m1 = apply_boundary(m1, params.box_size, params.boundary)
-                m2 = apply_boundary(m2, params.box_size, params.boundary)
-                
-                push!(new_emitters, m1, m2)
-                push!(processed, e1.track_id, e1.partner_id)
-            else
-                # Find partner and update dimer
-                partner_idx = findfirst(e -> e.track_id == e1.partner_id, emitters)
-                if !isnothing(partner_idx) && !(emitters[partner_idx].track_id in processed)
-                    e2 = emitters[partner_idx]
-                    
-                    D1, D2 = monomer_D(e1.track_id), monomer_D(e2.track_id)
-                    D_pair, rot = _pair_motion(params, D1, D2)
-                    if _anchor(params, e1, e2, D1, D2) !== nothing
-                        # An immobile partner pins the pair: no translation, rotation or RNG draws
-                        d1 = restamp(e1; timestamp=e1.timestamp + dt)
-                        d2 = restamp(e2; timestamp=e2.timestamp + dt)
-                    else
-                        # Apply dimer diffusion to the bond (the center from the partner's
-                        # Float64 minimum image, never a rounded one), oriented along the
-                        # Float64 minimum-image displacement; then the boundary to the pair
-                        # as a rigid body, in Float64, each end converted once
-                        v = _dispv(_pos(e1), _pos(e2), _period(params))
-                        p1 = _pos(e1)
-                        c, h = _bound_step(p1, _image(_pos(e2), p1, params), D_pair, rot,
-                                           params.d_dimer, dt, v)
-                        d1, d2 = _move_pair(restamp(e1; timestamp=e1.timestamp + dt),
-                                            restamp(e2; timestamp=e2.timestamp + dt), c, h, params.d_dimer, params)
-                        _note_immobile!(moved_immobile, params, D1, D2, e1, e2, d1, d2)
-                    end
-                    
-                    push!(new_emitters, d1, d2)
-                    push!(processed, e1.track_id, e2.track_id)
-                else
-                    @warn "dimer partner $(e1.partner_id) of track $(e1.track_id) not found; the emitter is dropped, as in 0.7" maxlog=1
-                end
-            end
-        end
+    isempty(emitters) && return copy(emitters)
+    index = Dict(e.track_id => i for (i, e) in enumerate(emitters))
+    partner = [e.state == :dimer ? get(index, e.partner_id, 0) : 0 for e in emitters]
+    lost = [e.state == :dimer && k == 0 for (e, k) in zip(emitters, partner)]
+    if any(lost)
+        e1 = emitters[findfirst(lost)]
+        @warn "dimer partner $(e1.partner_id) of track $(e1.track_id) not found; the emitter is dropped, as in 0.7" maxlog=1
+        return update_system(emitters[.!lost], params, dt; track_D, moved_immobile, split_unfit)
     end
-    
-    return new_emitters
+    D = Float64[track_D === nothing ? params.diff_monomer : get(track_D, e.track_id, params.diff_monomer)
+                for e in emitters]
+    parts = params.r_react > 0 ? _parts(D, params.box_size, dt) : 1
+    out = emitters
+    for _ in 1:parts
+        out = _advance(out, partner, D, _pairing_rule(params), params, dt / parts, split_unfit, _pos(first(emitters)))
+    end
+    out = [restamp(o; timestamp=e.timestamp + dt) for (o, e) in zip(out, emitters)]
+    if moved_immobile !== nothing && params.pair_mobility == :fixed
+        # one that starts outside the box is put into it, which is not a move
+        home(e) = _coords(_put(e, _into_box(_pos(e), params), params.box_size))
+        any(i -> D[i] == 0 && _coords(out[i]) != home(emitters[i]), eachindex(D)) && (moved_immobile[] = true)
+    end
+    return out
 end

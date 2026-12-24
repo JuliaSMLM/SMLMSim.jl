@@ -211,8 +211,9 @@ end
 
 Estimate the mean dimer lifetime in seconds by censored maximum likelihood:
 `τ̂ = total bound time (unfinished intervals included) / number of observed breaks`.
-The model assumes constant per-step dissociation with probability `k_off * dt`: geometric
-step counts approaching exponential lifetimes, with mean `1/k_off`.
+The model assumes exponential lifetimes. It is the lifetime of what the records show: partners that break and
+meet again before the next record count as one unbroken interval, and a break is seen only at the next record, so the
+result is longer than `1/k_off`.
 
 A bound interval starts at its first `:dimer` record. A completed interval ends at the first
 following `:monomer` record and counts one break; an unfinished interval ends at the track's

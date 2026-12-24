@@ -11,14 +11,20 @@ Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
 - `diff_monomer::Float64`: monomer diffusion coefficient (μm²/s)
 - `diff_dimer::Float64`: dimer diffusion coefficient (μm²/s)
 - `diff_dimer_rot::Float64`: dimer rotational diffusion coefficient (rad²/s)
-- `k_off::Float64`: dimer dissociation rate (s⁻¹)
-- `r_react::Float64`: reaction radius (μm), 0 for molecules that never pair (pairs given at the start stay until they
-  break): two monomers closer than this at the
-  end of a step form a pair, by their distance in Float64 from the stored coordinates, to the minimum image under periodic boundaries (0.7.1 took the plain
-  difference, so no pair formed across a periodic edge)
+- `k_off::Float64`: dimer dissociation rate (s⁻¹). A pair can break at any time within a step, and its partners can meet
+  again within the same step. A lifetime shorter than a millionth of a step is lengthened to that
+- `r_react::Float64`: reaction radius (μm). Two monomers pair as soon as their paths come this close, at any time within
+  a step, or, with `k_bind`, at that rate while they are this close; across a periodic edge as anywhere else.
+  0: molecules never pair, and pairs given at the start stay until they break. A tiny radius does not mean never: in 2D
+  the rate of meeting falls only with its logarithm. `simulate` warns below 0.001 μm
+- `k_bind::Float64`: rate at which two monomers within `r_react` pair (s⁻¹). `Inf`, the default: at the first touch, so
+  the fraction bound at equilibrium depends on the diffusion coefficients and `d_dimer` as well as on `r_react` and
+  `k_off`. A finite rate gives detailed balance: the partners of a broken pair start along the bond, as far apart as two
+  molecules placed at random within `r_react` (at most half of `box_size`), and the fraction bound follows from `K = k_bind * A / k_off` alone, with `A` the area (2D) or volume (3D)
+  within `r_react`. Two molecules in a box of area `S` are bound `K / (K + S)` of the time (docs/src/diffusion/overview.md)
 - `d_dimer::Float64`: monomer separation in dimer (μm)
-  On dissociation the partners are placed at least `r_react` apart along the pair axis (the
-  minimum-image distance under periodic boundaries), so a pair does not re-form at the next step only
+  With `k_bind = Inf`, the partners of a broken pair are placed at least `r_react` apart along the pair axis (the
+  minimum-image distance under periodic boundaries), so a pair does not re-form at once only
   because `d_dimer < r_react`. Under `pair_mobility = :min` an immobile partner stays put and the other
   is placed from it, mirrored across it on each axis it would leave a reflecting box (if both are
   immobile, the lower `track_id` stays and the higher one moves); otherwise, including every pair under
@@ -30,19 +36,13 @@ Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
   rounding and the box is at least `2·d_dimer`. In a smaller box a pair can be closer than `d_dimer` (a
   reflecting anchored formation that kept its separation, or a periodic bond whose minimum image is
   shorter), and one closer than `r_react` moves at the split. The rules: docs/src/diffusion/rules.md.
-  A mobile partner can still diffuse back within `r_react` in its free step and re-form: that is
-  geminate re-encounter in the contact model, not a re-capture bug. With `d_dimer <= r_react` the partners
-  start again at `r_react` itself, and the shorter `dt`, the more of them re-form at once: the fraction of
-  molecules bound goes toward 1 as `dt` gets smaller, whatever `k_off` is. `simulate` warns. Use `d_dimer > r_react`.
-- `dt::Float64`: physics step (s). Two monomers pair only if they are within `r_react` at the end of a step, so
-  the step also decides how often they pair. One step changes a pair's separation by `sqrt(2*(D1 + D2)*dt)` on
-  each axis; when that is half of `r_react` in 2D, or a quarter in 3D, molecules in a box 1 μm wide meet
-  about 15% less often than diffusion theory says, and longer steps lose more. The partners of a broken pair,
-  which start close together, lose more still (docs/src/diffusion/overview.md has the numbers). At the defaults
-  molecules meet at 0.08 of the rate of theory, and every default run warns. `simulate`
-  warns above those steps and names the `dt` that meets them. Without `γ` it decides the brightness too: each
-  record carries 1000 photons, so a step ten times shorter makes a frame ten times brighter; give `simulate` the
-  rate `γ`. The step also sets the sub-steps per frame (motion blur):
+  The partners start close to each other and often meet again: geminate re-encounter, which the model describes. With
+  `d_dimer <= r_react` and `k_bind = Inf` they start at `r_react` itself and touch again at once, so pairs hardly ever
+  come apart, whatever `k_off` is, and `simulate` warns. Use `d_dimer > r_react` or a finite `k_bind`.
+- `dt::Float64`: physics step (s), the time between two records of a molecule. It does not decide how often molecules
+  pair: their paths are followed between the ends of a step. Without `γ` it decides the brightness: each record carries 1000 photons, so a step ten
+  times shorter makes a frame ten times brighter; give `simulate` the rate `γ`. The step also sets the sub-steps per
+  frame (motion blur):
   camera_exposure and 1/camera_framerate should be integer multiples of dt (otherwise
   `simulate` rounds to the nearest step count and warns)
 - `t_max::Float64`: total simulation time (s); rounded down to whole frame periods
@@ -83,8 +83,8 @@ Parameters for diffusion-based SMLM simulation using Smoluchowski dynamics.
   pair forms from its partner's minimum image too (across the edge as anywhere else), with each partner
   wrapped into the box on the formation step.
   Under `:fixed` forming a pair places both partners `d_dimer` apart about their midpoint and a bound
-  pair moves and rotates, even when a member is immobile (monomer D = 0), and on dissociation a pair
-  closer than `r_react` is spread about its midpoint; `simulate` warns once per run when a step moves an
+  pair moves and rotates, even when a member is immobile (monomer D = 0), and on dissociation its
+  partners are set down about its midpoint; `simulate` warns once per run when a step moves an
   immobile member, recorded or not; `:min` keeps such a pair in place.
 
 Photons: `simulate` takes `γ`, the emission rate in photons/s. Each of the
@@ -107,7 +107,7 @@ params = DiffusionSMLMConfig(
     k_off = 0.1,             # 0.1 s⁻¹
     r_react = 0.05,          # 50nm reaction radius
     d_dimer = 0.06,          # 60nm dimer separation
-    dt = 0.0001,             # 0.1ms time step: a pair's separation steps by 9nm on each axis
+    dt = 0.01,               # 10ms time step
     t_max = 2.0,             # 2s simulation
     ndims = 3,               # 3D simulation
     boundary = "reflecting", # reflecting boundaries
@@ -118,9 +118,11 @@ params = DiffusionSMLMConfig(
 # Mixed mobility: 85% immobile, 5% slow, 10% mobile monomers
 params = DiffusionSMLMConfig(
     monomer_mobility = [(0.85, 0.0), (0.05, 0.08), (0.10, 0.38)],
-    r_react = 0.04,
-    dt = 0.00025             # for the fastest population
+    r_react = 0.04
 )
+
+# A binding rate instead of pairing at the first touch: half of the time bound for two molecules in 1 μm²
+params = DiffusionSMLMConfig(density=2.0, box_size=1.0, r_react=0.04, k_bind=1000.0, k_off=1000π * 0.04^2)
 ```
 """
 Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
@@ -146,11 +148,14 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
 
     # Rule for the diffusion of a bound pair: :fixed (diff_dimer for every pair) or :min
     pair_mobility::Symbol = :fixed
+
+    # Rate at which two molecules within r_react pair (1/s); Inf: at the first touch
+    k_bind::Float64 = Inf
     
     function DiffusionSMLMConfig(
         density, box_size, diff_monomer, diff_dimer, diff_dimer_rot,
         k_off, r_react, d_dimer, dt, t_max, ndims, boundary,
-        camera_framerate, camera_exposure, monomer_mobility, pair_mobility
+        camera_framerate, camera_exposure, monomer_mobility, pair_mobility, k_bind
     )
         # Input validation
         if density <= 0
@@ -216,9 +221,12 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
             throw(ArgumentError("pair_mobility = :min requires diff_monomer > 0 (it is the scale reference)"))
         end
         
+        k_bind > 0 || throw(ArgumentError("k_bind must be positive; for molecules that never pair set r_react = 0"))
+        isfinite(k_bind) && r_react > box_size / 2 &&
+            throw(ArgumentError("with a finite k_bind, r_react=$r_react must be at most half of box_size=$box_size"))
         new(density, box_size, diff_monomer, diff_dimer, diff_dimer_rot,
             k_off, r_react, d_dimer, dt, t_max, ndims, boundary,
-            camera_framerate, camera_exposure, monomer_mobility, pair_mobility)
+            camera_framerate, camera_exposure, monomer_mobility, pair_mobility, k_bind)
     end
 end
 
@@ -248,32 +256,19 @@ function substeps_per_frame(params::DiffusionSMLMConfig)
     return n_sub, steps_per_frame
 end
 
-# Warn when `dt` decides how often molecules pair. `emitters` are the molecules a run starts from and `D_of(id)` gives
-# each one's monomer diffusion coefficient. The end of a step is the only moment a pair can form, so a step long
-# against r_react jumps over most encounters. For the two fastest molecules that can be free, the step may be half of
-# r_react in 2D and a quarter in 3D: molecules in a box 1 μm wide then meet at about 0.85 of the rate of diffusion
-# theory. Partners of a pair no longer than r_react start again at r_react, where the share that re-forms at once grows
-# as dt shrinks. Internal.
-function _warn_binding_step(params::DiffusionSMLMConfig, emitters, D_of)
-    D = Float64[D_of(e.track_id) for e in emitters if e.state == :monomer || params.k_off > 0]
-    (length(D) < 2 || !(params.r_react > 0)) && return nothing
-    D12 = sum(partialsort(D, 1:2; rev=true))
-    D12 > 0 || return nothing
-    step, r = sqrt(2 * D12 * params.dt), params.r_react
-    share, words = length(_coords(first(emitters))) == 3 ? (0.25, "a quarter") : (0.5, "half")
-    nm(x) = string(round(1000x; sigdigits=3), " nm")
-    if step > share * (1 + 1e-6) * r                        # 1e-6: settings given as Float32
-        dt_max = round((share * r)^2 / (2 * D12), RoundDown; sigdigits=2)
-        @warn string("dt=$(params.dt) s is too long for r_react=$r μm: one step changes the separation of two ",
-                     "molecules by $(nm(step)) on each axis (standard deviation), and they pair only if a step ends ",
-                     "with them within $(nm(r)), so they form pairs less often than diffusion theory says; ",
-                     "for a step of $words of r_react use dt <= $dt_max s, or r_react = 0 for molecules that never pair (pass γ, the ",
-                     "emission rate: without it a shorter dt makes every frame brighter)")
+# Warn about a radius that looks like a way to say "never", and when the partners of a broken pair touch again at once.
+# `emitters` are the molecules a run starts from and `D_of(id)` gives each one's monomer diffusion coefficient: two that
+# stand still do not meet. Internal.
+function _warn_pairing(params::DiffusionSMLMConfig, emitters, D_of)
+    (length(emitters) > 1 && params.r_react > 0 && any(e -> D_of(e.track_id) > 0, emitters)) || return nothing
+    if params.r_react < 0.001
+        @warn string("r_react=$(params.r_react) μm is smaller than any molecule (1 nm), and molecules still pair: they pair ",
+                     "where their paths meet, however small r_react is; set r_react = 0 for molecules that never pair")
     end
-    if params.k_off > 0 && params.d_dimer <= r
-        @warn string("d_dimer=$(params.d_dimer) μm is not larger than r_react=$r μm: the partners of a broken pair ",
-                     "start again at r_react, and how many re-form at once, and so the fraction bound, depends on ",
-                     "dt=$(params.dt) s however short it is; use d_dimer > r_react")
+    if isinf(params.k_bind) && params.k_off > 0 && params.d_dimer <= params.r_react
+        @warn string("d_dimer=$(params.d_dimer) μm is not larger than r_react=$(params.r_react) μm: the partners of a ",
+                     "broken pair start at r_react and touch again at once, so pairs hardly ever come apart, whatever ",
+                     "k_off is; use d_dimer > r_react, or set the binding rate k_bind")
     end
     return nothing
 end

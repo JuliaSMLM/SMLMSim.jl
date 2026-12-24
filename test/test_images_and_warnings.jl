@@ -1,5 +1,5 @@
-# Images hold the light a camera would see, and molecules pair as often as diffusion theory says: one test set for
-# each fault found by comparing the whole package with theory. Simulated data only.
+# Images hold the light a camera would see, and warnings about settings show in every run: one test set for each fault
+# found by comparing the package with theory. Simulated data only.
 using SMLMSim
 using SMLMSim: SMLMSim
 using MicroscopePSFs
@@ -98,8 +98,6 @@ end
                             override_count=1)   # one molecule: nothing to pair with
     @test_logs((:warn, r"camera_exposure=0.053"), (:warn, r"camera_exposure=0.001"), respect_maxlog=true,
                min_level=QUIET, (run(camera_exposure=0.053); run(camera_exposure=0.001)))
-    @test_logs((:warn, r"k_off=200.0"), (:warn, r"k_off=5000.0"), respect_maxlog=true, min_level=QUIET,
-               (run(k_off=200.0); run(k_off=5000.0)))
     big, bigger = IdealCamera(30, 30, 0.1), IdealCamera(40, 40, 0.1)
     p = DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.1, r_react=0.0)
     @test_logs((:warn, r"0.0 to 3.0"), (:warn, r"0.0 to 4.0"), respect_maxlog=true, min_level=QUIET,
@@ -138,65 +136,4 @@ end
     gen_spectral_images(psf, smld => GaussianSpectrum(center=0.6, fwhm=0.03); wavelength_edges=[0.5, 0.7])
     gen_spectral_images(psf, smld => GaussianSpectrum(center=0.6, fwhm=0.03); wavelength_edges=[0.5, 0.7], sampling=4)
     @test isequal(psf.seen, [missing, 4, missing, 4])
-end
-
-@testset "at the longest step without a warning molecules meet at 0.85 of the rate of theory" begin
-    # two molecules in a periodic square 1 μm wide: the mean time to come within r_react from random positions is
-    # (log(1/r_react) - 1.3105) / (2π(D1 + D2)) for r_react much smaller than the box
-    p = DiffusionSMLMConfig(box_size=1.0, k_off=0.0, r_react=0.04, dt=0.001)
-    theory = (log(1 / p.r_react) - 1.3105) / (2π * 2 * p.diff_monomer)
-    @test_logs min_level=QUIET simulate(p; override_count=2)
-    Random.seed!(3)
-    times = map(1:1500) do _
-        e, k = ID.build_emitters(p, 1.0, 2), 0
-        while e[1].state == :monomer && k * p.dt < 100 * theory
-            e = ID.update_system(e, p, p.dt)
-            k += 1
-        end
-        (k - 0.5) * p.dt
-    end
-    # standard error 0.022
-    @test 0.75 < theory / mean(times) < 1.05
-end
-
-@testset "a step that jumps over encounters warns" begin
-    Random.seed!(4)   # so that no two molecules that stand still start within r_react
-    small(; kw...) = DiffusionSMLMConfig(; box_size=2.0, t_max=0.1, r_react=0.04, dt=0.001, camera_exposure=0.01,
-                                         camera_framerate=100.0, kw...)
-    long = (:warn, r"dt=.* is too long for r_react=.*less often than diffusion theory.*use dt <= ")
-    @test_logs long min_level=QUIET simulate(DiffusionSMLMConfig(density=0.1))   # the defaults
-    @test_logs min_level=QUIET simulate(small())
-    @test_logs long min_level=QUIET simulate(small(dt=0.002))
-    @test_logs long min_level=QUIET simulate(small(r_react=0.01))
-    # the dt it names: a step of 15 nm in 2D and 7.5 nm in 3D for r_react = 30 nm and D = 0.1 μm²/s each
-    for (nd, dt) in ((2, 5.6e-4), (3, 1.4e-4))
-        logs, _ = Test.collect_test_logs(() -> simulate(small(ndims=nd, r_react=0.03)))
-        @test [m[1] for l in logs for m in eachmatch(r"use dt <= ([0-9.e-]+) s", string(l.message))] == [string(dt)]
-    end
-    @test_logs min_level=QUIET simulate(small(ndims=3, dt=0.00025))
-    @test_logs min_level=QUIET simulate(small(r_react=0.04f0))                  # a radius given as Float32
-    # the two fastest molecules decide; one alone, or molecules that do not move, cannot be missed
-    mol(id; state=:monomer, partner=nothing) = DiffusingEmitter2D{Float64}(0.3id, 1.0, 1.0, 0.0, 1, 1, id, state, partner)
-    three, D = [mol(1), mol(2), mol(3)], Dict(1 => 0.1, 2 => 0.0, 3 => 0.2)
-    @test_logs long min_level=QUIET ID._warn_binding_step(small(), three, id -> D[id])
-    @test_logs min_level=QUIET ID._warn_binding_step(small(), three, id -> id == 1 ? 0.2 : 0.0)
-    # the dimension is that of the molecules, whatever the config says
-    deep = [DiffusingEmitter3D{Float64}(0.3id, 1.0, 1.0, 1.0, 0.0, 1, 1, id, :monomer, nothing) for id in 1:2]
-    other = (:warn, r"-dimensional and this config has ndims")
-    @test_logs other long min_level=QUIET simulate(small(); starting_conditions=deep)
-    @test_logs other min_level=QUIET simulate(small(ndims=3); starting_conditions=three)
-    # a pair that never breaks leaves nobody free
-    pair = [mol(1; state=:dimer, partner=2), mol(2; state=:dimer, partner=1)]
-    @test_logs min_level=QUIET simulate(small(dt=0.002, k_off=0.0); starting_conditions=pair)
-    @test_logs min_level=QUIET simulate(small(dt=0.002); override_count=1)
-    @test_logs min_level=QUIET simulate(small(dt=0.002, monomer_mobility=[(1.0, 0.0)]))
-    # partners released at r_react itself are captured again however short the step
-    near = (:warn, r"d_dimer=0.04 μm is not larger than r_react=0.04 μm.*use d_dimer > r_react")
-    @test_logs near min_level=QUIET simulate(small(d_dimer=0.04))
-    @test_logs min_level=QUIET simulate(small(d_dimer=0.04, k_off=0.0))
-    @test_logs min_level=QUIET simulate(small(d_dimer=0.04, diff_monomer=0.0))
-    # r_react = 0: nothing pairs, at any step and density, and nothing warns
-    crowd, _ = @test_logs min_level=QUIET simulate(small(density=200.0, r_react=0.0, dt=0.01))
-    @test all(e -> e.state == :monomer, crowd.emitters)
-    @test_throws ArgumentError DiffusionSMLMConfig(r_react=-0.01)
 end

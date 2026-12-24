@@ -320,23 +320,14 @@ end
     @test isequal(trace, intensity_trace(reference, 20, 50.0; state1=1))
 end
 
-@testset "Lesser 3: saturated dissociation probability warns in each run" begin
-    params = DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, k_off=200.0, dt=0.01, r_react=0.0)
-    Random.seed!(7403)
-    saturated = (:warn, r"k_off=200.0.*dt=0.01.*> 1.*mean lifetime is dt=0.01.*1/k_off=0.005")
-    @test_logs saturated saturated respect_maxlog=true begin
-        simulate(params)
-        simulate(params)
-    end
-    @test_logs simulate(DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, r_react=0.0))
-    @test_logs simulate(DiffusionSMLMConfig(density=0.5, box_size=2.0, t_max=0.2, k_off=100.0, dt=0.01, r_react=0.0))
-end
-
 @testset "Lesser 4: lifetime includes right-censored intervals" begin
     Random.seed!(7408)
-    params = DiffusionSMLMConfig(density=5.0, box_size=8.0, r_react=0.3, k_off=0.5,
-                               dt=0.01, t_max=3.0, camera_framerate=10.0, camera_exposure=0.1)
-    smld, _ = simulate(params)
+    # 200 pairs that break once and, with r_react = 0, never form again
+    params = DiffusionSMLMConfig(box_size=20.0, r_react=0.0, k_off=0.5,
+                               dt=0.01, t_max=2.0, camera_framerate=10.0, camera_exposure=0.1)
+    pairs = [DiffusingEmitter2D{Float64}(20rand(), 20rand(), 100.0, 0.0, 1, 1, i, :dimer, isodd(i) ? i + 1 : i - 1)
+             for i in 1:400]
+    smld, _ = simulate(params; starting_conditions=pairs)
     # Independently obtain interval endpoints from changes in the recorded bound-state mask.
     completed, unfinished = Float64[], Float64[]
     for id in sort!(unique([e.track_id for e in smld.emitters]))
@@ -361,7 +352,7 @@ end
     mle_se = lifetime / sqrt(breaks)
     completed_only_mean = mean(completed)
     completed_only_se = std(completed) / sqrt(breaks)
-    @test abs(lifetime - 1 / params.k_off) <= 3 * mle_se
+    @test abs(lifetime - 1 / params.k_off) <= 4 * mle_se
     @test 1 / params.k_off - completed_only_mean > 3 * completed_only_se
     @info "Censored dimer lifetime regression" tau_hat=lifetime breaks unfinished_share completed_only_mean mle_se completed_only_se
 

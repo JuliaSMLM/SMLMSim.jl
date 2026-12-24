@@ -22,13 +22,14 @@ The diffusion simulation is based on the Smoluchowski dynamics model with the fo
 1. **Particles**: Represented as point particles (monomers) or rigid structures (dimers)
 2. **Diffusion**: Isotropic Brownian motion with specified diffusion coefficients
 3. **Reactions**: 
-   - Association: Two monomers within reaction radius form a dimer
+   - Association: Two monomers form a dimer when their paths come within the reaction radius, or at the rate
+     `k_bind` while they are within it
    - Dissociation: Dimers break with rate k_off
 4. **Boundaries**: Periodic or reflecting boundary conditions
 
 At each time step, the simulation:
-- Updates molecular states (dimerization/dissociation)
-- Updates positions with appropriate diffusion models
+- Draws where each molecule moves to, with the appropriate diffusion model
+- Finds the pairs that form or break on the way, and takes them in the order of their times
 - Handles boundary conditions
 
 ### Physical Units
@@ -55,9 +56,9 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.2,          # s⁻¹
-    r_react = 0.04,       # μm
+    r_react = 0.01,       # μm
     d_dimer = 0.05,       # μm
-    dt = 0.001,           # s
+    dt = 0.01,            # s
     t_max = 10.0          # s
 )
 
@@ -75,45 +76,70 @@ Additional keywords to `simulate` are deprecated: they are ignored with a warnin
 them, and will throw in 0.8.0. Through 0.7.3 they were ignored silently. Use `γ` for the emission
 rate; `gamma` is an ignored keyword.
 
-The per-step dissociation probability is `k_off * dt`. If it exceeds 1, `simulate` warns,
-naming both parameters: every bound pair dissociates at the next step, so its mean lifetime
-is `dt` seconds rather than `1/k_off`. The simulation output is unchanged. Through 0.7.3 this
-saturation was silent. Choose a smaller `dt` to resolve the dissociation rate.
+### How Often Molecules Pair
 
-### The Step and How Often Molecules Pair
+Two monomers pair when they come within `r_react` of each other, at any time, not only at the end of a step. A step
+draws where each molecule ends. Where it was on the way is then drawn from Brownian motion between the two known ends, as
+finely as needed to tell whether two paths met. Every molecule has one path, folded at the walls of a reflecting box or
+wrapped in a periodic one, and all others meet that same path. So `dt` sets how often positions are recorded, and not
+how many pairs form. In one step in 3D the chance that two molecules meet agrees with the exact formula within the statistical error,
+0.03% to 0.3%, at steps from 0.25 to 12.6 times `r_react`. In a periodic box 1 μm wide two molecules find each other at this share of
+the rate of diffusion theory (standard error in brackets):
 
-Two monomers pair when a step ends with them less than `r_react` apart. Between two steps nothing is checked, so a
-step that is long against `r_react` jumps over most encounters, and pairs form less often than the diffusion
-coefficients and `r_react` say. One step changes the separation of two molecules by
-`sqrt(2*(D1 + D2)*dt)` on each axis (standard deviation). The table compares the rate at which two molecules find
-each other in a periodic box 1 μm wide with diffusion theory (`r_react` = 0.04 μm, D = 0.1 μm²/s each; the
-standard error is at most 0.03):
+| Step / `r_react` | 0.5 | 2 | 6.3 (the defaults) | 12.6 |
+|:--|--:|--:|--:|--:|
+| 2D: rate / theory | 1.00 (0.01) | 1.00 (0.002) | 1.00 (0.005) | 1.00 (0.005) |
+| 3D: rate / theory | 0.99 (0.005) | 1.00 (0.005) | 0.99 (0.01) | 0.99 (0.007) |
 
-| Step / `r_react` | 0.25 | 0.5 | 1 | 2 | 4 | 6 |
-|:--|--:|--:|--:|--:|--:|--:|
-| 2D: rate / theory | 0.93 | 0.85 | 0.68 | 0.36 | 0.12 | 0.05 |
-| 3D: rate / theory | 0.83 | 0.68 | 0.41 | 0.14 | 0.04 | 0.02 |
+The step is what one `dt` adds to the separation of two molecules, `sqrt(2*(D1 + D2)*dt)` on each axis (standard
+deviation). A step as long as the box is wide still gives 0.99 to 1.00 of the rate of theory. Such a step is followed in shorter
+parts, so it takes more time.
 
-The numbers hold for this box; in a larger one the same step loses a little less in 2D. `simulate` warns when the step of
-the two fastest molecules is more than half of `r_react` in 2D or a quarter in 3D, and names the `dt` that meets
-it.
+A pair can break and its partners meet again within one step, any number of times. When a molecule meets several others in a
+step, it pairs with the first.
 
-The partners of a pair that just broke start `d_dimer` apart, close to each other, and a missed encounter costs them more.
-With `r_react` = 0.04 μm, `d_dimer` = 0.05 μm and a step of 0.001 s, half of `r_react`, they take 0.46 s on average to
-pair again in this box, and theory says 0.18 s. At a `k_off` of 0.2 s⁻¹ two such molecules are then bound 0.92 of the
-time instead of 0.97. For pairs that break faster the difference is larger, and no warning is given: shorten `dt`
-until the fraction bound stops changing.
+**Through 0.7.3** molecules paired only if a step ended with them within `r_react`. At the default settings two
+molecules met at 0.08 of the rate of theory, and in a box 1 μm wide they were bound 0.14 of the time instead of 0.80. In a run
+with the default settings (100 molecules) the fraction bound in the long run goes from 0.12 to 0.60. A run in which molecules
+pair therefore gives different results now, and any seeded diffusion run draws its random numbers in
+another order. `simulate` has no setting for the old rule.
 
-**The default settings warn.** They are `dt` = 0.01 s and `r_react` = 0.01 μm, a step of 6.3 times `r_react`: molecules meet
-at 0.08 of the rate of theory, and two in this box are bound 0.14 of the time instead of 0.80. Through 0.7.3 nothing
-said so. If it matters how often molecules pair, set `dt` to the value the warning names. A finer step gives more
-records: `camera_exposure/dt` for each molecule in each frame. Without `γ` each record carries 1000 photons, so a step
-ten times shorter makes images ten times brighter; pass `γ`.
+### How Many Are Bound: Two Models
 
-Keep `d_dimer` larger than `r_react`. The partners of a broken pair start again `d_dimer` apart, or at
-`r_react` when that is larger. Starting at `r_react` itself about half of them are captured again in the first few steps,
-however short the step, so the shorter `dt`, the closer the fraction bound comes to 1, whatever `k_off` is. `simulate`
-warns about this too. For molecules that never pair, set `r_react = 0`; pairs given at the start stay until they break.
+**Pairing at the first touch**, the default, is the limit of a reaction much faster than diffusion. The partners of a
+broken pair start `d_dimer` apart and often meet again soon. In 2D, in a periodic box of area `S`, the mean time `T` until
+they do is close to `S*log(d_dimer/r_react)/(2π*D) - (d_dimer^2 - r_react^2)/(4D)` with `D` the sum of the two diffusion
+coefficients, and two molecules are bound `1/(1 + k_off*T)` of the time. The fraction bound therefore changes with the
+diffusion coefficients and with `d_dimer`.
+
+Keep `d_dimer` larger than `r_react` in this model. Otherwise the partners start again at `r_react` itself and touch at once,
+so pairs hardly ever come apart, whatever `k_off` is. `simulate` warns.
+
+**A binding rate**, `k_bind`: two molecules within `r_react` pair at the rate `k_bind`, and the partners of a broken pair start
+along the bond, as far apart as two molecules placed at random within `r_react`. Each move then has its reverse, as at
+chemical equilibrium (detailed balance), and in a periodic box the fraction bound does not depend on the diffusion
+coefficients, `d_dimer` or `dt`, as long as at least one of two molecules moves. It follows from
+
+`K = k_bind * A / k_off`, with `A = π*r_react^2` in 2D and `4/3*π*r_react^3` in 3D.
+
+Two molecules in a box of area (or volume) `S` are bound `K/(K + S)` of the time. For many molecules at the density `ρ`, the
+density of free ones `f` solves `f + K*f^2 = ρ`, and the fraction bound is `1 - f/ρ`. To ask for a given fraction bound,
+choose `k_off` for the lifetime of a pair, and `k_bind` from `K`:
+
+```julia
+# half of the molecules bound at 1 molecule per μm²: f = 0.5, so K = (ρ - f)/f^2 = 2 μm²
+r_react, k_off = 0.01, 0.2
+params = DiffusionSMLMConfig(density=1.0, r_react=r_react, k_off=k_off, k_bind=2 * k_off / (π * r_react^2))
+```
+
+Walls (`boundary = "reflecting"`) change the fraction bound a little: a molecule near one has less room within `r_react`, and a
+bond cannot reach through it. In a box 1 μm wide with `r_react` = 0.04 μm the first makes 0.491 of 0.500, and a bond of
+0.05 μm makes that 0.485 to 0.489. Neither changes with `dt`, and both shrink as the box grows.
+
+For molecules that never pair, set `r_react = 0`; pairs given at the start stay until they break. A tiny radius is not a way
+to say never. Through 0.7.3 it worked as one, because the meetings were missed, but in 2D the rate at which molecules meet falls
+only with the logarithm of the radius: at 0.1 nm it is still about half of that at 10 nm in a box 10 μm wide. `simulate` warns
+when `r_react` is above 0 and below 1 nm.
 
 ## Simulation Parameters
 
@@ -130,7 +156,7 @@ params = DiffusionSMLMConfig(
     k_off = 0.05,            # Slower dissociation (more stable dimers)
     r_react = 0.05,          # Larger reaction radius
     d_dimer = 0.08,          # Larger dimer separation
-    dt = 0.0005,             # Smaller time step, for the faster molecules
+    dt = 0.005,              # Smaller time step
     t_max = 5.0,             # Shorter simulation
     ndims = 2,               # 2D simulation (default)
     boundary = "periodic",   # Periodic boundaries (default)
@@ -216,7 +242,7 @@ midpoint and a bound pair moves with `diff_dimer` and rotates with `diff_dimer_r
 is immobile (a D = 0 population); `simulate` warns once per run when a step moves an immobile member,
 recorded by the camera or not, and `pair_mobility = :min` keeps such a pair in place.
 
-On dissociation the partners are placed at least `r_react` apart along the pair axis (the minimum-image distance under periodic boundaries), so a pair does not re-form at the next step only because `d_dimer < r_react`; a mobile partner can still diffuse back and re-form (geminate re-encounter). Under `pair_mobility = :min` an immobile partner stays put and the other is placed from it, mirrored across it on each axis it would leave a reflecting box. Otherwise, including every pair under `:fixed`, both partners move apart about their midpoint, shifted inward just enough to fit a reflecting box or wrapped under periodic boundaries; under `:fixed` this moves an immobile partner, and `simulate` counts it toward its one warning per run. Partners already `r_react` or more apart (by minimum image, computed in Float64 from their stored coordinates) keep their positions. That is every pair bound at `d_dimer` when `d_dimer` exceeds `r_react` by more than coordinate rounding and the box is at least `2·d_dimer`; in a smaller box a pair can be closer than `d_dimer` (a reflecting anchored formation that kept its separation, or a periodic bond whose minimum image is shorter), and one closer than `r_react` moves at the split.
+With a finite `k_bind`, the partners of a broken pair start along the bond at a random distance within `r_react`: about the pair's midpoint, or, under `:min`, from the partner that does not move. The rest of this paragraph is about `k_bind = Inf`. On dissociation the partners are placed at least `r_react` apart along the pair axis (the minimum-image distance under periodic boundaries), so a pair does not re-form at once only because `d_dimer < r_react`; a mobile partner can still diffuse back and re-form (geminate re-encounter). Under `pair_mobility = :min` an immobile partner stays put and the other is placed from it, mirrored across it on each axis it would leave a reflecting box. Otherwise, including every pair under `:fixed`, both partners move apart about their midpoint, shifted inward just enough to fit a reflecting box or wrapped under periodic boundaries; under `:fixed` this moves an immobile partner, and `simulate` counts it toward its one warning per run. Partners already `r_react` or more apart (by minimum image, computed in Float64 from their stored coordinates) keep their positions. That is every pair bound at `d_dimer` when `d_dimer` exceeds `r_react` by more than coordinate rounding and the box is at least `2·d_dimer`; in a smaller box a pair can be closer than `d_dimer` (a reflecting anchored formation that kept its separation, or a periodic bond whose minimum image is shorter), and one closer than `r_react` moves at the split.
 The one exception to "an immobile partner stays put" under `:min`: when both partners are immobile, the one with the higher `track_id` is moved, because a pair closer than `r_react` must be separated to `r_react` and neither partner could otherwise ever move apart. When the placement cannot fit along the pair's axis (placed from an immobile partner, some axis fits neither way, possible only when `box_size` is under twice the separation; about their midpoint, some component of the separation along the axis exceeds `box_size`, or `box_size/2` under periodic boundaries), the partners stay where they are (the 0.7.1 behaviour), and `simulate` warns once per run. The separation is `r_react` plus a margin that survives rounding to the coordinate type. Each clause of pair placement, dissociation and continuation is stated in [Placement and Continuation Rules](rules.md).
 
 
@@ -286,8 +312,9 @@ fig
 
 `analyze_dimer_lifetime(smld)` returns the censored maximum-likelihood mean lifetime in seconds:
 `τ̂ = total bound time (unfinished intervals included) / number of observed breaks`.
-It assumes constant per-step dissociation with probability `k_off * dt`: geometric step
-counts approaching exponential lifetimes, with mean `1/k_off`.
+It is the lifetime of what the records show. Partners that break and meet again before the next record count as one
+unbroken interval, and a break is seen only at the next record, so the result is longer than `1/k_off`: 1.2 times at the default settings with a
+record in every step, 3.3 times with `r_react` = 0.04 μm.
 
 A bound interval starts at its first `:dimer` record. It ends at the first following
 `:monomer` record, counting one break, or at the track's last record if unfinished,

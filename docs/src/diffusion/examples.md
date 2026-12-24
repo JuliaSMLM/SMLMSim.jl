@@ -32,9 +32,9 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.2,          # s⁻¹
-    r_react = 0.04,       # μm
+    r_react = 0.01,       # μm
     d_dimer = 0.05,       # μm
-    dt = 0.001,           # s
+    dt = 0.01,            # s
     t_max = 10.0,         # s
     camera_framerate = 10.0  # fps
 )
@@ -119,9 +119,9 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.2,     # μm²/s (moderate diffusion)
     diff_dimer = 0.1,       # μm²/s
     k_off = 0.1,            # s⁻¹
-    r_react = 0.04,         # μm
+    r_react = 0.01,         # μm
     d_dimer = 0.05,         # μm
-    dt = 0.0005,            # s (at D = 0.2 μm²/s, a step of half of r_react)
+    dt = 0.001,             # s (100 records of each molecule in an exposure)
     t_max = 0.5,            # s (5 frames)
     camera_framerate = 10.0, # fps (10 frames per second)
     camera_exposure = 0.1    # s (100ms exposure time)
@@ -182,8 +182,6 @@ params_stable = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.05,         # s⁻¹ (stable dimers)
-    r_react = 0.04,       # μm
-    dt = 0.001,           # s
     t_max = 20.0          # s
 )
 
@@ -192,8 +190,6 @@ params_unstable = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.5,          # s⁻¹ (unstable dimers)
-    r_react = 0.04,       # μm
-    dt = 0.001,           # s
     t_max = 20.0          # s
 )
 
@@ -245,9 +241,9 @@ params = DiffusionSMLMConfig(
     diff_monomer = 0.1,   # μm²/s
     diff_dimer = 0.05,    # μm²/s
     k_off = 0.2,          # s⁻¹
-    r_react = 0.04,       # μm
+    r_react = 0.01,       # μm
     d_dimer = 0.05,       # μm
-    dt = 0.001,           # s
+    dt = 0.01,            # s
     t_max = 5.0,          # s
     camera_framerate = 10.0,  # fps
     camera_exposure = 0.1     # s
@@ -328,7 +324,7 @@ params = DiffusionSMLMConfig(
     k_off = 0.5,          # s⁻¹ (moderate dimer stability)
     r_react = 0.05,       # μm (large reaction radius for demonstration)
     d_dimer = 0.07,       # μm (dimer separation)
-    dt = 0.001,           # s
+    dt = 0.01,            # s
     t_max = 5.0,          # s
     boundary = "reflecting",  # Reflecting boundaries
     camera_framerate = 10.0   # fps
