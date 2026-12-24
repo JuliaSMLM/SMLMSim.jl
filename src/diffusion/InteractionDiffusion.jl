@@ -52,6 +52,7 @@ using SMLMData
 using Distributions
 using MicroscopePSFs
 using Statistics
+using SpecialFunctions: erfcx
 
 # Import the main simulate function to add our method
 import ..simulate
@@ -62,6 +63,7 @@ include("types.jl")
 include("config.jl")
 include("pairing.jl")
 include("step.jl")
+include("landscape.jl")
 include("smoluchowski.jl")
 include("continuation.jl")
 include("analysis.jl")
@@ -75,6 +77,10 @@ export
     AbstractDiffusingEmitter,
     DiffusingEmitter2D,
     DiffusingEmitter3D,
+
+    # What molecules feel where they are
+    Landscape,
+    LineBarriers,
 
     # Where a run ended, to continue it
     DiffusionState,

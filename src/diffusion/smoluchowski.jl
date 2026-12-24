@@ -146,6 +146,7 @@ end
              γ::Union{Nothing, Real}=nothing,
              photons::Union{Nothing, Real}=nothing,
              override_count::Union{Nothing, Int}=nothing,
+             landscape::Union{Nothing, Landscape}=nothing,
              kwargs...)
 
 Run a Smoluchowski diffusion simulation and return `(smld, info)`: a BasicSMLD of emitters that
@@ -193,6 +194,8 @@ have both frame number and timestamp information, and a SimInfo.
   `γ` throws `ArgumentError`.
 - `override_count::Union{Nothing, Int}=nothing`: Optional override for the number of molecules; ignored, with a
   warning, when `starting_conditions` is given
+- `landscape::Union{Nothing, Landscape}=nothing`: what the molecules feel where they are, such as partly permeable
+  barriers ([`Landscape`](@ref)). For a 2D run whose molecules do not pair (`r_react = 0`). To continue such a run, give it again
 - `camera::Union{Nothing, AbstractCamera}=nothing`: Camera model (default: IdealCamera with 100nm pixels)
   - If `nothing`, creates an IdealCamera of 100 nm pixels, the fewest that cover the box (a box
     within a relative 1e-6 of a whole number of pixels, as Float64 or Float32 rounding leaves
@@ -251,6 +254,7 @@ function simulate(params::DiffusionSMLMConfig;
                  photons::Union{Nothing, Real}=nothing,
                  override_count::Union{Nothing, Int}=nothing,
                  camera::Union{Nothing, AbstractCamera}=nothing,
+                 landscape::Union{Nothing, Landscape}=nothing,
                  kwargs...)
 
     start_time = time_ns()
@@ -360,6 +364,8 @@ function simulate(params::DiffusionSMLMConfig;
     end
 
     _warn_pairing(params, emitters, id -> get(track_D, id, params.diff_monomer))
+    landscape === nothing || _check_landscape(params, emitters)
+    field = landscape === nothing ? nothing : BarrierField(landscape, params)
 
     # Store camera-frame emitters
     camera_emitters = Vector{eltype(emitters)}()
@@ -374,7 +380,8 @@ function simulate(params::DiffusionSMLMConfig;
     for f in 1:n_frames, j in 0:steps_per_frame-1
         k = (f - 1) * steps_per_frame + j
         j < n_sub && _record_frame!(camera_emitters, emitters, k * params.dt, f)
-        emitters = update_system(emitters, params, params.dt; track_D=isempty(track_D) ? nothing : track_D,
+        emitters = field !== nothing ? _step_in(field, emitters, track_D, params) :
+                   update_system(emitters, params, params.dt; track_D=isempty(track_D) ? nothing : track_D,
                                  moved_immobile=moved_immobile, split_unfit=split_unfit)
     end
 
@@ -386,6 +393,7 @@ function simulate(params::DiffusionSMLMConfig;
     # Convert to SMLD
     smld = create_smld(camera_emitters, camera, params; track_D=track_D, track_class=track_class, γ=γ_val,
                        rate_source=rate_source, n_frames=n_frames, n_sub=n_sub)
+    landscape === nothing || (smld.metadata["landscape"] = landscape)
 
     # Live emitters are now at the start of the next frame: the exact end state for continuation
     t_end = n_frames * steps_per_frame * params.dt

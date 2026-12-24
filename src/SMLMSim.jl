@@ -82,7 +82,7 @@ include("api.jl")
 # Import specific functions from InteractionDiffusion
 using .InteractionDiffusion: DiffusionSMLMConfig, get_dimers, frame_dimer_truth,
                             get_monomers, analyze_dimer_fraction, analyze_dimer_lifetime,
-                            DiffusingEmitter2D, DiffusingEmitter3D, DiffusionState,
+                            DiffusingEmitter2D, DiffusingEmitter3D, DiffusionState, Landscape, LineBarriers,
                             extract_final_state, extract_end_state
 
 # Import from StaticSMLM
@@ -120,6 +120,8 @@ export
     DiffusingEmitter2D,
     DiffusingEmitter3D,
     DiffusionState,
+    Landscape,
+    LineBarriers,
 
     # Core simulation functions
     simulate, # Will dispatch to appropriate method based on argument types
