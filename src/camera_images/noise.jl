@@ -79,13 +79,96 @@ function poisson_noise!(image::AbstractArray{T}) where T<:Real
 end
 
 """
-    scmos_noise(image::AbstractMatrix{T}, camera::SCMOSCamera) where T<:Real -> Matrix{Float64}
+    LineNoise(; sd, corr_length=Inf, neighbor=0.0, dims=2)
+
+Noise that the pixels of one line of a camera share: in every frame each line gets an offset of its own, which
+can drift along the line. It is an optional part of the sCMOS noise model: give it to [`scmos_noise`](@ref) or
+[`gen_images`](@ref) as `line_noise`. The pixels' own read noise stays a property of the camera.
+
+The offset is a stationary Gaussian process, new in every frame. Two pixels `d` apart on one line have the covariance
+`sd^2 * exp(-d / corr_length)`; two pixels on lines next to each other, `neighbor` times that; pixels on lines further apart, none.
+
+# Keyword arguments
+- `sd::Real`: standard deviation of the offset at one pixel, in electrons (like the camera's `readnoise`)
+- `corr_length::Real=Inf`: distance along the line, in pixels, over which the covariance falls to 1/e. `Inf` gives
+  every pixel of a line the same offset
+- `neighbor::Real=0.0`: correlation between the offsets of lines next to each other, from -0.5 to 0.5
+- `dims::Int=2`: the dimension of the image along which a line runs. Images are `[y, x]`, so 2 is a line along x (a
+  row of the matrix) and 1 is a line along y (a column)
+
+# Why it matters
+Independent noise averages out over the pixels of a molecule's image; noise shared by a line does not. For a sum
+of pixels with weights `w`, each line adds about `sd^2` times the square of its summed weights to the variance.
+A single pixel hardly shows it: its variance is `readnoise^2 + sd^2`.
+
+# Measuring it
+Use dark frames, and differences of frames, so that whatever stands still cancels. The covariance between pixels of one
+line, against their distance, gives `sd` (extrapolated to distance 0, leaving out the pixel with itself) and `corr_length`.
+
+# Example
+```julia
+camera = SCMOSCamera(128, 128, 0.1, 1.0)               # 1 e⁻ read noise in each pixel
+noise = LineNoise(sd=0.3, corr_length=200.0)           # and 0.3 e⁻ shared along each line
+image = scmos_noise(fill(10.0, 128, 128), camera; line_noise=noise)
+```
+"""
+struct LineNoise
+    sd::Float64
+    corr_length::Float64
+    neighbor::Float64
+    dims::Int
+
+    function LineNoise(; sd::Real, corr_length::Real=Inf, neighbor::Real=0.0, dims::Integer=2)
+        isfinite(sd) && sd >= 0 || throw(ArgumentError("sd must be finite and not negative (electrons), got $sd"))
+        corr_length > 0 || throw(ArgumentError("corr_length must be above 0 (pixels; Inf for one offset per line), got $corr_length"))
+        abs(neighbor) <= 0.5 ||
+            throw(ArgumentError("neighbor must be from -0.5 to 0.5, got $neighbor: lines correlated only with the next line cannot be correlated more"))
+        dims in (1, 2) || throw(ArgumentError("dims must be 1 (lines along y) or 2 (lines along x), got $dims"))
+        return new(sd, corr_length, neighbor, dims)
+    end
+end
+
+# The offsets of one frame in electrons, `n_lines` × `n_pixels`, a column for each position along the lines.
+# Along a line, each value is `decay` times the one before plus fresh noise, which gives the exponential covariance
+# exactly. The noise of line i is a * w[i] + b * w[i-1] with w independent, a^2 + b^2 = 1 and a * b = neighbor.
+function _line_offsets(noise::LineNoise, n_lines::Int, n_pixels::Int)
+    a = (sqrt(1 + 2noise.neighbor) + sqrt(1 - 2noise.neighbor)) / 2
+    b = noise.neighbor / a
+    decay = exp(-1 / noise.corr_length)
+    fresh = sqrt(-expm1(-2 / noise.corr_length))
+    offsets = Matrix{Float64}(undef, n_lines, n_pixels)
+    for k in 1:n_pixels
+        keep, add = k == 1 ? (0.0, noise.sd) : (decay, noise.sd * fresh)
+        w_before = randn()
+        for i in 1:n_lines
+            w = randn()
+            before = k == 1 ? 0.0 : offsets[i, k-1]
+            offsets[i, k] = keep * before + add * (a * w + b * w_before)
+            w_before = w
+        end
+    end
+    return offsets
+end
+
+_add_line_noise!(image, ::Nothing, gain) = nothing
+function _add_line_noise!(image::AbstractMatrix, noise::LineNoise, gain)
+    lines = noise.dims == 2 ? image : transpose(image)
+    gains = noise.dims == 2 || gain isa Number ? gain : transpose(gain)
+    lines .+= _line_offsets(noise, size(lines)...) ./ gains
+    return nothing
+end
+
+"""
+    scmos_noise(image::AbstractMatrix{T}, camera::SCMOSCamera; line_noise=nothing) where T<:Real -> Matrix{Float64}
 
 Apply realistic sCMOS camera noise model to an image.
 
 # Arguments
 - `image::AbstractMatrix{T}`: Input image with values representing photon counts
 - `camera::SCMOSCamera`: sCMOS camera with calibration parameters (offset, gain, readnoise, qe)
+
+# Keyword arguments
+- `line_noise::Union{Nothing,LineNoise}=nothing`: noise shared by the pixels of a line, see [`LineNoise`](@ref)
 
 # Returns
 - Matrix with same dimensions as input, with full sCMOS noise model applied
@@ -94,7 +177,7 @@ Apply realistic sCMOS camera noise model to an image.
 The sCMOS noise model applies the following transformations in order:
 1. Quantum efficiency: Convert photons to photoelectrons
 2. Poisson noise: Shot noise on photoelectrons
-3. Read noise: Gaussian noise per pixel
+3. Read noise: Gaussian noise per pixel, and with `line_noise` the offset each line has in this image
 4. Gain: Convert electrons to ADU (analog-to-digital units)
 5. Offset: Add dark level
 
@@ -114,54 +197,25 @@ clean_image = ones(128, 128) * 100.0  # 100 photons per pixel
 noisy_image = scmos_noise(clean_image, camera)
 ```
 """
-function scmos_noise(image::AbstractMatrix{T}, camera::SCMOSCamera) where T<:Real
-    height, width = size(image)
+function scmos_noise(image::AbstractMatrix{T}, camera::SCMOSCamera;
+                     line_noise::Union{Nothing,LineNoise}=nothing) where T<:Real
     result = similar(image, Float64)
-
-    # Apply sCMOS noise model to each pixel
-    for j in 1:width
-        for i in 1:height
-            # Get pixel-specific parameters (scalar or indexed)
-            qe = camera.qe isa Number ? camera.qe : camera.qe[i, j]
-            gain = camera.gain isa Number ? camera.gain : camera.gain[i, j]
-            offset = camera.offset isa Number ? camera.offset : camera.offset[i, j]
-            readnoise = camera.readnoise isa Number ? camera.readnoise : camera.readnoise[i, j]
-
-            # 1. Apply quantum efficiency: photons -> photoelectrons
-            photons = max(image[i, j], 0.0)
-            photoelectrons_mean = photons * qe
-
-            # 2. Apply Poisson noise (shot noise)
-            if photoelectrons_mean > 0.0
-                photoelectrons = Float64(rand(Poisson(photoelectrons_mean)))
-            else
-                photoelectrons = 0.0
-            end
-
-            # 3. Add read noise (Gaussian, in electrons)
-            if readnoise > 0.0
-                photoelectrons += randn() * readnoise
-            end
-
-            # 4. Convert to ADU using gain: electrons -> ADU
-            adu = photoelectrons / gain
-
-            # 5. Add offset (dark level)
-            result[i, j] = adu + offset
-        end
-    end
-
+    result .= image
+    scmos_noise!(result, camera; line_noise)
     return result
 end
 
 """
-    scmos_noise!(image::AbstractMatrix{T}, camera::SCMOSCamera) where T<:Real -> nothing
+    scmos_noise!(image::AbstractMatrix{T}, camera::SCMOSCamera; line_noise=nothing) where T<:Real -> nothing
 
 Apply realistic sCMOS camera noise model to an image in-place.
 
 # Arguments
 - `image::AbstractMatrix{T}`: Input image with values representing photon counts (modified in-place)
 - `camera::SCMOSCamera`: sCMOS camera with calibration parameters
+
+# Keyword arguments
+- `line_noise::Union{Nothing,LineNoise}=nothing`: noise shared by the pixels of a line, see [`LineNoise`](@ref)
 
 # Returns
 - `nothing`: The input array is modified in-place
@@ -176,7 +230,8 @@ image = ones(128, 128) * 100.0
 scmos_noise!(image, camera)  # image is modified in-place
 ```
 """
-function scmos_noise!(image::AbstractMatrix{T}, camera::SCMOSCamera) where T<:Real
+function scmos_noise!(image::AbstractMatrix{T}, camera::SCMOSCamera;
+                      line_noise::Union{Nothing,LineNoise}=nothing) where T<:Real
     height, width = size(image)
 
     # Apply sCMOS noise model to each pixel in-place
@@ -211,6 +266,9 @@ function scmos_noise!(image::AbstractMatrix{T}, camera::SCMOSCamera) where T<:Re
             image[i, j] = adu + offset
         end
     end
+
+    # The offsets the lines share, in electrons like the read noise, so converted by the same gain
+    _add_line_noise!(image, line_noise, camera.gain)
 
     return nothing
 end

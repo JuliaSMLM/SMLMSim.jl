@@ -128,7 +128,8 @@ images, img_info = gen_images(info.smld_model, psf;
     threaded=true,                 # Enable multithreading for faster computation
     bg=0.0,                        # Background signal level (photons per pixel)
     poisson_noise=false,           # Apply Poisson noise only (simple shot noise)
-    camera_noise=false             # Apply full camera noise model (requires SCMOSCamera)
+    camera_noise=false,            # Apply full camera noise model (requires SCMOSCamera)
+    line_noise=nothing             # Noise shared by each camera line, a LineNoise (requires camera_noise=true)
 )
 ```
 
@@ -282,6 +283,31 @@ This creates realistic spatial artifacts visible in the images, including:
 - **Gain non-uniformity**: Affects signal scaling
 
 For demonstration of extreme artifacts, see `dev/scmos_quick_demo.jl` in the repository.
+
+#### Noise Shared by a Line of Pixels
+
+Some cameras add to each line of pixels an offset that all its pixels share and that is new in every frame. It is
+hard to see in single pixels, but it does not average out over the image of a molecule the way independent noise
+does. `LineNoise` adds it to the sCMOS model. It is off unless you give it:
+
+```julia
+noise = LineNoise(
+    sd=0.3,              # standard deviation of the offset at one pixel, in electrons
+    corr_length=200.0,   # pixels along the line over which its covariance falls to 1/e (default Inf: constant)
+    neighbor=-0.1,       # correlation between lines next to each other (default 0)
+    dims=2               # lines run along x, the rows of the image (default); 1: along y
+)
+images, img_info = gen_images(smld, psf, bg=10.0, camera_noise=true, line_noise=noise)
+```
+
+The offset is Gaussian. Two pixels ``d`` apart on one line have the covariance ``\mathrm{sd}^2 e^{-d/L}``, with ``L`` the
+`corr_length`; on lines next to each other it is `neighbor` times that, and on lines further apart zero. The numbers
+above are only an example: measure your camera's in dark frames, as the help of [`LineNoise`](@ref) describes.
+
+How much it matters: take a molecule whose image is a Gaussian of width ``\sigma`` pixels, fitted in the dark, where a
+pixel has read noise ``r`` of its own. With a long `corr_length` and `neighbor=0`, the variance of the fitted photon count is
+``1 + 2\sqrt{\pi}\,\sigma\,\mathrm{sd}^2 / r^2`` times what the read noise alone gives. For ``\sigma = 1.5`` pixels, ``r = 1``
+and ``\mathrm{sd} = 0.3`` electrons that is 1.48, though the variance of a single pixel grows by only 9%.
 
 ### PSF Support Region
 
