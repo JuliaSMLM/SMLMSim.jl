@@ -37,6 +37,8 @@ Generate camera images from SMLD data using the specified PSF model.
 - `camera_noise::Bool=false`: Apply full camera noise model (requires SCMOSCamera)
   - For SCMOSCamera: applies QE, Poisson, read noise, gain, and offset
   - For IdealCamera: ignored (use poisson_noise instead)
+- `line_noise::Union{Nothing,LineNoise}=nothing`: Noise shared by the pixels of a camera line, new in every frame
+  ([`LineNoise`](@ref)). Part of the camera noise model: an error without `camera_noise=true` and an SCMOSCamera
 
 # Returns
 - `Tuple{Array{T,3}, ImageInfo}`: (images, info)
@@ -62,7 +64,8 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
           threaded::Bool=true,
           bg::Float64=0.0,
           poisson_noise::Bool=false,
-          camera_noise::Bool=false)
+          camera_noise::Bool=false,
+          line_noise::Union{Nothing,LineNoise}=nothing)
 
     start_time = time_ns()
 
@@ -76,6 +79,8 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
 
     # The camera to render onto
     camera === nothing && (camera = smld.camera)
+    line_noise === nothing || (camera_noise && camera isa SCMOSCamera) ||
+        throw(ArgumentError("line_noise is part of the sCMOS noise model: it needs camera_noise=true and an SCMOSCamera"))
     width = length(camera.pixel_edges_x) - 1
     height = length(camera.pixel_edges_y) - 1
 
@@ -147,7 +152,7 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
             # Apply full sCMOS noise model (QE, Poisson, read noise, gain, offset) to each frame
             for frame_idx in 1:size(images, 3)
                 frame = @view images[:, :, frame_idx]
-                scmos_noise!(frame, camera)
+                scmos_noise!(frame, camera; line_noise)
             end
         else
             # For IdealCamera, camera_noise flag is ignored (IdealCamera is Poisson-only)
