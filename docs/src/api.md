@@ -123,6 +123,7 @@ extract_final_state
 Landscape
 LineBarriers
 MobilityMap
+DensityMap
 LineBinding
 ```
 

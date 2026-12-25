@@ -105,8 +105,11 @@ function _release(::BindingRate, m1, m2, params, D1, D2, unfit)
 end
 
 # A point after a move of any length, put into the box: wrapped, or folded off the walls
-_into_box(q, params) = params.boundary == "reflecting" ? map(x -> _reflect(x, params.box_size), q) :
-                       map(x -> 0 <= x <= params.box_size ? x : mod(x, params.box_size), q)
+function _into_box(q, params)
+    L = params.box_size
+    all(x -> 0 <= x <= L, q) && return q
+    return params.boundary == "reflecting" ? map(x -> _reflect(x, L), q) : map(x -> 0 <= x <= L ? x : mod(x, L), q)
+end
 
 # The distance of two points in the box, to the nearest copy under periodic boundaries
 _distance(a, b, params) = _sep(_into_box(a, params), _into_box(b, params), _period(params))

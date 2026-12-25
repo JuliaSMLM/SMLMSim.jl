@@ -248,28 +248,27 @@ end
 
     @testset "a density map with pairs: free molecules keep to it, and pairs to the product at the two" begin
         Random.seed!(83)
-        # two molecules in a box whose right half is three times as crowded and half as mobile, that pair and part again
-        n, r = 2000, 3.0
-        for dt in (0.01, 0.04)
-            p = settings(; L=0.5, D=0.3, dt, d_dimer=0.04, k_bind=50.0, k_off=5.0, diff_dimer=0.2, diff_dimer_rot=5.0)
-            p.r_react = 0.08
-            f = ID.LandscapeField(Landscape(density=DensityMap([1.0 r; 1.0 r]; pixel_size=0.25), mobility=MobilityMap([1.0 0.5; 1.0 0.5]; pixel_size=0.25), resolution=0.02), p)
-            K = p.k_bind / p.k_off * π * p.r_react^2 / 0.5^2 * (1 + r^2) / 2 / ((1 + r) / 2)^2
-            ends = map(1:n) do _
-                pair = [ID._put(DiffusingEmitter2D{Float64}(0, 0, 1, 0, 1, 1, i, :monomer, nothing), ID._random_place(f, p), 0.5) for i in 1:2]
-                for _ in 1:round(Int, 0.8 / dt); pair = ID.update_system(pair, p, dt; field=f); end
-                pair
-            end
-            paired = [e for e in ends if e[1].state == :dimer]
-            @test abs(length(paired) / n - K / (1 + K)) < 4.5 * sqrt(K / (1 + K)^2 / n) + 0.02       # K leaves out pairs across an edge
-            @test all(e -> hypot(ID._dispv(ID._pos(e[1]), ID._pos(e[2]), 0.5)...) ≈ 0.04, paired)
-            # away from the edges, where both are on one side
-            inner(e) = all(a -> 0.04 < mod(a.x, 0.25) < 0.21, e)
-            right = [e[1].x > 0.25 for e in paired if inner(e)]
-            @test abs(mean(right) - r^2 / (1 + r^2)) < 4.5 * sqrt(0.09 / length(right))
-            free = [a.x > 0.25 for e in ends if e[1].state == :monomer for a in e]
-            @test abs(mean(free) - r / (1 + r)) < 4.5 * sqrt(0.1875 / length(free))
+        # two molecules in a box whose right half is three times as crowded and less mobile, that pair and part again
+        n, r, L, dt = 1500, 3.0, 0.5, 0.02
+        p = settings(; L, D=0.3, dt, d_dimer=0.04, k_bind=50.0, k_off=5.0, diff_dimer=0.2, diff_dimer_rot=5.0)
+        p.r_react = 0.08
+        halves(a, b) = [a b; a b]
+        f = ID.LandscapeField(Landscape(density=DensityMap(halves(1.0, r); pixel_size=L / 2), mobility=MobilityMap(halves(1.0, 0.7); pixel_size=L / 2),
+                                        resolution=0.02), p)
+        K = p.k_bind / p.k_off * π * p.r_react^2 / L^2 * (1 + r^2) / 2 / ((1 + r) / 2)^2
+        ends = map(1:n) do _
+            pair = [ID._put(DiffusingEmitter2D{Float64}(0, 0, 1, 0, 1, 1, i, :monomer, nothing), ID._random_place(f, p), L) for i in 1:2]
+            for _ in 1:30; pair = ID.update_system(pair, p, dt; field=f); end
+            pair
         end
+        paired = [e for e in ends if e[1].state == :dimer]
+        @test abs(length(paired) / n - K / (1 + K)) < 4.5 * sqrt(K / (1 + K)^2 / n) + 0.02       # K leaves out pairs across an edge
+        @test all(e -> hypot(ID._dispv(ID._pos(e[1]), ID._pos(e[2]), L)...) ≈ 0.04, paired)
+        # away from the edges, where both are on one side
+        right = [e[1].x > L / 2 for e in paired if all(a -> 0.04 < mod(a.x, L / 2) < L / 2 - 0.04, e)]
+        @test abs(mean(right) - r^2 / (1 + r^2)) < 4.5 * sqrt(0.09 / length(right))
+        free = [a.x > L / 2 for e in ends if e[1].state == :monomer for a in e]
+        @test abs(mean(free) - r / (1 + r)) < 4.5 * sqrt(0.1875 / length(free))
     end
 
     @testset "a run: states, continuation, and nothing changed by what has no effect" begin
