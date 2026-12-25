@@ -60,8 +60,14 @@ Make images from `info.smld_model`, not from the first output, `smld_noisy`. `sm
 positions carry a new error in every frame, so a molecule that stands still would jump about in the images, and a fit
 of them would look less precise than it is. `gen_images` warns when it is given such data. `info.smld_model` also holds
 the frames in which a molecule gives less than `minphotons` photons. They are too dim to be localized, and a camera
-still sees their light. Through 0.7.3 they were missing from it. The true positions of the localizations alone are
-`filter(e -> e.photons >= params.minphotons * (1 - 1e-9), info.smld_model.emitters)`.
+still sees their light. Through 0.7.3 they were missing from it. The true position of each localization is in the record of
+the same molecule in the same frame:
+
+```julia
+key(e) = (e.dataset, e.frame, e.track_id)
+record = Dict(key(e) => e for e in info.smld_model.emitters)
+truth = [record[key(e)] for e in smld_noisy.emitters]
+```
 
 ### Light from beyond the Camera
 
@@ -79,7 +85,8 @@ images, img_info = gen_images(info.smld_model, psf; camera=camera)
 
 `img_info.n_photons_total` counts the light of every molecule in the frames, that which misses the camera included.
 
-The localizations and `info.smld_model` then hold molecules that are not in the image. Drop them before counting what an
+The localizations have the error of the run's camera, not of the image's: for an image on an sCMOS camera, simulate on a larger
+`SCMOSCamera` of the same `qe`. They and `info.smld_model` then hold molecules that are not in the image. Drop them before counting what an
 analysis of the image missed:
 
 ```julia

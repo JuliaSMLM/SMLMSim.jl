@@ -5,18 +5,23 @@ This module provides functions for modeling the localization coordinate noise
 in SMLM, including detection uncertainty calculations based on photon statistics.
 """
 
-# The photons `photons` of a molecule at (x, y) that the camera detects, in photoelectrons: all of them, or for an sCMOS
-# camera its quantum efficiency times them. `σx` and `σy` are the widths of the molecule's image
+# Of the photons of a molecule at (x, y), those the camera detects, in photoelectrons and in the number type of `photons`: all
+# of them, or for an sCMOS camera its quantum efficiency times them. `σx` and `σy` are the widths of the molecule's image
 _detected(photons, x, y, σx, σy, camera::AbstractCamera) = photons
-_detected(photons, x, y, σx, σy, camera::SCMOSCamera) = photons * _image_qe(camera.qe, x, y, σx, σy, camera)
+_detected(photons, x, y, σx, σy, camera::SCMOSCamera) =
+    convert(typeof(photons), photons * _image_qe(camera.qe, x, y, σx, σy, camera))
 
 # The quantum efficiency for the image of a molecule, a Gaussian. For a map, the mean over the pixels the image falls on
 _image_qe(qe::Real, x, y, σx, σy, camera) = qe
 function _image_qe(qe::AbstractMatrix, x, y, σx, σy, camera)
     rows, wy = _pixel_weights(camera.pixel_edges_y, y, σy)
     cols, wx = _pixel_weights(camera.pixel_edges_x, x, σx)
-    total = sum(wy[i] * wx[j] * qe[rows[i], cols[j]] for j in eachindex(cols), i in eachindex(rows))
-    return total / (sum(wy) * sum(wx))
+    detected = light = 0.0
+    for (j, col) in enumerate(cols), (i, row) in enumerate(rows)
+        light += wy[i] * wx[j]
+        detected += wy[i] * wx[j] * qe[row, col]
+    end
+    return detected / light
 end
 
 # The pixels within 4σ of `x` on one axis, and the share of a Gaussian of width `σ` around `x` that falls on each. A molecule
@@ -29,7 +34,7 @@ function _pixel_weights(edges, x, σ)
 end
 
 """
-    add_coordinate_noise(emitter, σ, detected=emitter.photons)
+    add_coordinate_noise(emitter, σ, detected)
 
 Helper function to add position noise to an emitter with appropriate uncertainty.
 Returns new coordinate values and uncertainty values.
@@ -38,7 +43,7 @@ For 2D emitters, σ is a scalar.
 For 3D emitters, σ is a 3-element vector.
 `detected` is the number of photoelectrons the position is estimated from.
 """
-function add_coordinate_noise(emitter::Emitter2DFit{T}, σ::AbstractFloat, detected::Real=emitter.photons) where {T}
+function add_coordinate_noise(emitter::Emitter2DFit{T}, σ::AbstractFloat, detected::Real) where {T}
     # Calculate uncertainties based on photon count
     σ_scaled = σ / sqrt(detected)
     
@@ -50,7 +55,7 @@ function add_coordinate_noise(emitter::Emitter2DFit{T}, σ::AbstractFloat, detec
     return convert.(T, (x_noisy, y_noisy)), convert.(T, (σ_scaled, σ_scaled))
 end
 
-function add_coordinate_noise(emitter::Emitter3DFit{T}, σ::Vector{<:AbstractFloat}, detected::Real=emitter.photons) where {T}
+function add_coordinate_noise(emitter::Emitter3DFit{T}, σ::Vector{<:AbstractFloat}, detected::Real) where {T}
     # Calculate uncertainties based on photon count
     σ_scaled = σ ./ sqrt(detected)
     
@@ -103,7 +108,7 @@ function apply_noise(smld::BasicSMLD, σ_psf::AbstractFloat; minphotons::Real=0)
         error("Cannot apply scalar σ_psf to non-2D emitter type: $(emitter_type)")
     end
 
-    return _localize(smld, σ_psf, minphotons)
+    return _localize(smld, σ_psf, minphotons, smld.camera)
 end
 
 """
@@ -150,11 +155,12 @@ function apply_noise(smld::BasicSMLD, σ_psf::Vector{<:AbstractFloat}; minphoton
         error("3D emitter type requires vector of 3 σ_psf values [σx, σy, σz]")
     end
 
-    return _localize(smld, σ_psf, minphotons)
+    return _localize(smld, σ_psf, minphotons, smld.camera)
 end
 
-# The records of at least `minphotons` photons as localizations, in 2D or 3D by the emitters' type
-function _localize(smld::BasicSMLD, σ_psf, minphotons)
+# The records of at least `minphotons` photons as localizations, in 2D or 3D by the emitters' type. The camera is an argument
+# of its own so that its type is known in the loop; the field of an SMLD has an abstract type
+function _localize(smld::BasicSMLD, σ_psf, minphotons, camera)
     new_emitters = similar(smld.emitters, 0)
 
     for emitter in smld.emitters
@@ -164,7 +170,7 @@ function _localize(smld::BasicSMLD, σ_psf, minphotons)
         end
 
         # Without a photoelectron there is no localization
-        detected = _detected(emitter.photons, emitter.x, emitter.y, σ_psf[1], σ_psf[min(2, end)], smld.camera)
+        detected = _detected(emitter.photons, emitter.x, emitter.y, σ_psf[1], σ_psf[min(2, end)], camera)
         detected > 0 || continue
 
         # Add noise to coordinates and get uncertainty values
@@ -192,7 +198,7 @@ function _localize(smld::BasicSMLD, σ_psf, minphotons)
 
     return BasicSMLD(
         new_emitters,
-        smld.camera,
+        camera,
         smld.n_frames,
         smld.n_datasets,
         metadata

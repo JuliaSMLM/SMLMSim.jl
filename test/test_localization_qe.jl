@@ -4,6 +4,7 @@ using SMLMSim
 using SMLMSim.SMLMData
 using MicroscopePSFs: GaussianPSF
 using Random, Statistics
+using Distributions: Normal, cdf
 using Test
 
 const EDGES = collect(0.0:0.1:3.2)
@@ -49,6 +50,17 @@ end
     end
 end
 
+@testset "an efficiency of 1 changes no number" begin
+    for T in (Float64, Float32)
+        es = [Emitter2DFit{T}(T.((3rand(), 2rand(), 100 + 200rand(), 0, 0, 0, 0, 0))...; frame=1, dataset=1, track_id=i, id=i) for i in 1:200]
+        results = map((IdealCamera(EDGES, collect(0.0:0.1:2.4)), camera(1.0), camera(ones(24, 32)))) do cam
+            Random.seed!(4)
+            [(n.x, n.y, n.σ_x, n.σ_y) for n in apply_noise(data(es, cam), 0.13).emitters]
+        end
+        @test results[1] == results[2] == results[3]
+    end
+end
+
 @testset "a map of the quantum efficiency" begin
     e = spot(1.5, 1.2)
     @test sigma(e, camera(fill(0.72, 24, 32))) ≈ 0.13 / sqrt(200 * 0.72)
@@ -57,6 +69,22 @@ end
     @test sigma(spot(0.8, 2.0), camera(step)) ≈ 0.13 / sqrt(200 * 0.9)
     @test sigma(spot(2.4, 0.4), camera(step)) ≈ 0.13 / sqrt(200 * 0.3)
     @test sigma(spot(1.6, 1.2), camera(step)) ≈ 0.13 / sqrt(200 * 0.6)
+    rows = [i <= 12 ? 0.9 : 0.3 for i in 1:24, j in 1:32]
+    @test sigma(spot(2.9, 0.5), camera(rows)) ≈ 0.13 / sqrt(200 * 0.9)
+    @test sigma(spot(0.3, 1.9), camera(rows)) ≈ 0.13 / sqrt(200 * 0.3)
+    # Each axis has its own width: 0.1 μm from the step, an image of width 0.1 μm across it has 84.1% of its light on that side
+    share = 0.8413
+    for (e3, map, widths) in ((spot(1.5, 0.5, 0.0), step, [0.1, 0.3, 0.5]), (spot(0.5, 1.1, 0.0), rows, [0.3, 0.1, 0.5]))
+        n = only(apply_noise(data([e3], camera(map)), widths).emitters)
+        @test n.σ_z ≈ 0.5 / sqrt(200 * (0.9share + 0.3 * (1 - share))) rtol = 1e-3
+    end
+    # In 3D on a cropped camera with uneven pixels: the mean over the whole sensor, summed directly
+    ex, ey = 5.0 .+ cumsum([0.0; repeat([0.08, 0.13], 15)]), -3.0 .+ cumsum([0.0; repeat([0.11, 0.07, 0.1], 8)])
+    qe = 0.2 .+ 0.7 .* rand(MersenneTwister(5), length(ey) - 1, length(ex) - 1)
+    share_on(edges, x, σ) = diff(cdf.(Normal(x, σ), edges))
+    wx, wy = share_on(ex, 6.9, 0.1), share_on(ey, -2.2, 0.2)
+    n = only(apply_noise(data([spot(6.9, -2.2, 0.4)], SCMOSCamera(ex, ey; readnoise=1.0, qe)), [0.1, 0.2, 0.5]).emitters)
+    @test n.σ_z ≈ 0.5 / sqrt(200 * (wy' * qe * wx) / (sum(wy) * sum(wx))) rtol = 1e-4
     # The mean is that of the light: the photoelectrons in the image of the same molecule
     noisy_map = 0.5 .+ 0.4 .* rand(MersenneTwister(3), 24, 32)
     image = gen_images(data([e], IdealCamera(EDGES, collect(0.0:0.1:2.4))), GaussianPSF(0.13); sampling=1)[1][:, :, 1]

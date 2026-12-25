@@ -35,10 +35,11 @@ This formula captures the key insight that localization precision improves with:
 - More photons (higher signal)
 - Smaller PSF width
 
-Background light and pixels of finite size make the real precision worse than this. With a Gaussian PSF
+Background light, read noise and pixels of finite size make the real precision worse than this. With a Gaussian PSF
 0.13 μm wide, 0.1 μm pixels, 200 photons and 5 background photons per pixel the formula is too good by a factor of
-about 1.65. To include them, make images and fit
-them.
+about 1.65. The formula also takes a molecule's whole image to be on the camera, and a quantum efficiency that is nearly the
+same across it: a molecule at the edge loses light, and its real error is larger. To include all of this, make images and
+fit them.
 
 ## Implementing Uncertainty in SMLMSim
 
