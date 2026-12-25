@@ -62,8 +62,8 @@ import ..SimInfo
 include("types.jl")
 include("config.jl")
 include("pairing.jl")
-include("step.jl")
 include("landscape.jl")
+include("step.jl")
 include("smoluchowski.jl")
 include("continuation.jl")
 include("analysis.jl")
@@ -82,6 +82,7 @@ export
     Landscape,
     LineBarriers,
     MobilityMap,
+    DensityMap,
     LineBinding,
 
     # Where a run ended, to continue it

@@ -195,7 +195,8 @@ have both frame number and timestamp information, and a SimInfo.
 - `override_count::Union{Nothing, Int}=nothing`: Optional override for the number of molecules; ignored, with a
   warning, when `starting_conditions` is given
 - `landscape::Union{Nothing, Landscape}=nothing`: what the molecules feel where they are, such as partly permeable
-  barriers ([`Landscape`](@ref)). For a 2D run whose molecules do not pair (`r_react = 0`). To continue such a run, give it again
+  barriers ([`Landscape`](@ref)). For a 2D run; with barriers or binding, one whose molecules do not pair (`r_react = 0`). With a
+  [`DensityMap`](@ref), a new run starts its molecules at random places drawn from the map. To continue a run, give it again
 - `camera::Union{Nothing, AbstractCamera}=nothing`: Camera model (default: IdealCamera with 100nm pixels)
   - If `nothing`, creates an IdealCamera of 100 nm pixels, the fewest that cover the box (a box
     within a relative 1e-6 of a whole number of pixels, as Float64 or Float32 rounding leaves
@@ -364,8 +365,14 @@ function simulate(params::DiffusionSMLMConfig;
     end
 
     _warn_pairing(params, emitters, id -> get(track_D, id, params.diff_monomer))
-    landscape === nothing || _check_landscape(params, emitters)
+    landscape === nothing || _check_landscape(landscape, params, emitters)
     field = landscape === nothing ? nothing : LandscapeField(landscape, params)
+    # a new run starts at the equilibrium of the density map
+    starting_conditions === nothing && field !== nothing && !isempty(field.density.shares) &&
+        (emitters = [_put(e, _random_place(field, params), params.box_size) for e in emitters])
+    # molecules that pair, or are in pairs, move together, on the maps if there are any
+    paired = params.r_react > 0 || any(e -> e.state == :dimer, emitters)
+    maps = field !== nothing && _mapped(field) ? field : nothing
     # what a structure held in an earlier run is free where nothing binds
     (landscape === nothing || landscape.binding === nothing) && any(e -> e.state == :bound, emitters) &&
         (emitters = [e.state == :bound ? restamp(e; state=:monomer) : e for e in emitters])
@@ -383,9 +390,9 @@ function simulate(params::DiffusionSMLMConfig;
     for f in 1:n_frames, j in 0:steps_per_frame-1
         k = (f - 1) * steps_per_frame + j
         j < n_sub && _record_frame!(camera_emitters, emitters, k * params.dt, f)
-        emitters = field !== nothing ? _step_in(field, emitters, track_D, params) :
+        emitters = field !== nothing && !paired ? _step_in(field, emitters, track_D, params) :
                    update_system(emitters, params, params.dt; track_D=isempty(track_D) ? nothing : track_D,
-                                 moved_immobile=moved_immobile, split_unfit=split_unfit)
+                                 moved_immobile=moved_immobile, split_unfit=split_unfit, field=maps)
     end
 
     # Under :fixed, formation, bound motion and dissociation move immobile members: say so once per run

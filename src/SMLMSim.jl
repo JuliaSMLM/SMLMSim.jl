@@ -83,7 +83,7 @@ include("api.jl")
 using .InteractionDiffusion: DiffusionSMLMConfig, get_dimers, frame_dimer_truth,
                             get_monomers, analyze_dimer_fraction, analyze_dimer_lifetime,
                             DiffusingEmitter2D, DiffusingEmitter3D, DiffusionState, Landscape, LineBarriers,
-                            MobilityMap, LineBinding,
+                            MobilityMap, DensityMap, LineBinding,
                             extract_final_state, extract_end_state
 
 # Import from StaticSMLM
@@ -124,6 +124,7 @@ export
     Landscape,
     LineBarriers,
     MobilityMap,
+    DensityMap,
     LineBinding,
 
     # Core simulation functions

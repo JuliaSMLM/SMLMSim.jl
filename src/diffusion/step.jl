@@ -341,7 +341,8 @@ end
 # coefficient; `partner`, the index of its partner if bound, else 0; `gen`, its count of events; and if it is free its path,
 # not put into the box: `p`, where it was at `t0`, `q`, where it ends the step, `known`, the points between drawn so far,
 # in the order of time, and `reach`, how far from `p` it can get (but for a chance below 1e-6) plus half of r_react.
-# `next` is the time of the first pairing found for it so far. `events` are those to come, the next one last. Internal.
+# `field` holds the maps of a landscape, on which the moves of a path are known from the start (`_trail`); `D_path` is the coefficient of
+# the path between known points, `D` itself without maps. `next` is the time of the first pairing found for it so far. `events` are those to come, the next one last. Internal.
 struct StepState{N,E}
     e::Vector{E}
     D::Vector{Float64}
@@ -354,6 +355,8 @@ struct StepState{N,E}
     partner::Vector{Int}
     gen::Vector{Int}
     events::Vector{PairEvent}
+    field::Union{Nothing,LandscapeField}
+    D_path::Vector{Float64}
 end
 
 # (behind those of the same time, so that a `:look` comes after the event it stopped at)
@@ -377,7 +380,7 @@ function _at_time!(s::StepState, i::Int, t::Float64, dt::Float64)
     n <= length(known) && known[n][1] == t && return known[n][2]
     ta, a = n == 1 ? (s.t0[i], s.p[i]) : known[n-1]
     tb, b = n > length(known) ? (dt, s.q[i]) : known[n]
-    x = _on_path(a, b, (t - ta) / (tb - ta), 2 * (s.D[i] * (tb - ta)))
+    x = _on_path(a, b, (t - ta) / (tb - ta), 2 * (s.D_path[i] * (tb - ta)))
     isempty(known) && (known = s.known[i] = sizehint!(similar(known, 0), 16))    # the empty list is shared
     insert!(known, n, (t, x))
     return x
@@ -411,7 +414,7 @@ end
 # at the time t, `(Inf, false)` when not, and `(t, false)` when the test stopped at the time t, at or after `stop`
 function _first_pairing!(s::StepState, rule::PairingRule, i::Int, j::Int, t0::Float64, t1::Float64, a, b, a1, b1,
                          stop::Float64, params, dt::Float64)
-    R, τ, D1, D2 = params.r_react, t1 - t0, s.D[i], s.D[j]
+    R, τ, D1, D2 = params.r_react, t1 - t0, s.D_path[i], s.D_path[j]
     d0, d1 = _distance(a, b, params), _distance(a1, b1, params)
     v = 2 * ((D1 + D2) * τ)
     # how far the distance can change on straight lines, and off them. Off the walls it changes no more than the
@@ -438,10 +441,16 @@ end
 
 # The molecule `i` is free from the time `t`: draw where it ends the step
 function _set_free!(s::StepState{N}, i::Int, t::Float64, params, dt::Float64) where {N}
-    p, σ = _into_box(_pos(s.e[i]), params), sqrt(2 * (s.D[i] * (dt - t)))      # a molecule can start outside
-    q = ntuple(k -> p[k] + σ * randn(), Val(N))
+    p = _into_box(_pos(s.e[i]), params)      # a molecule can start outside
+    if s.field === nothing
+        σ = sqrt(2 * (s.D[i] * (dt - t)))
+        q = ntuple(k -> p[k] + σ * randn(), Val(N))
+        isempty(s.known[i]) || (s.known[i] = similar(s.known[i], 0))
+    else
+        s.known[i], q, s.D_path[i] = _trail(s.field, p, s.D[i] * s.field.mobility.most, params, t, dt)
+        σ = sqrt(2 * (s.D_path[i] * (dt - t)))
+    end
     s.p[i], s.q[i] = p, q
-    isempty(s.known[i]) || (s.known[i] = similar(s.known[i], 0))
     s.reach[i] = _len(q .- p) + STRAY * σ + params.r_react / 2
     s.t0[i], s.next[i], s.partner[i] = t, Inf, 0
     return nothing
@@ -461,10 +470,14 @@ end
 
 # Move the pair of `i` and `j` on to the time `t`: a rigid bond that translates and rotates, kept in the box
 # (docs/src/diffusion/rules.md, A bound pair and the box). A pair held by an immobile partner stays, with no draws
-function _move_bound!(s::StepState, i::Int, j::Int, t::Float64, params)
+function _move_bound!(s::StepState, i::Int, j::Int, t::Float64, params, dt::Float64)
     e1, e2, D1, D2 = s.e[i], s.e[j], s.D[i], s.D[j]
     _anchor(params, e1, e2, D1, D2) === nothing || return nothing
     D_pair, D_rot = _pair_motion(params, D1, D2)
+    if s.field !== nothing
+        s.e[i], s.e[j] = _roam_pair(s.field, e1, e2, D_pair, D_rot, params, t - s.t0[i], dt)
+        return nothing
+    end
     # the center from the partner's Float64 minimum image, never a rounded one, and the direction from the
     # minimum-image displacement; then the boundary, in Float64, and each end converted once
     p1 = _pos(e1)
@@ -493,7 +506,7 @@ function _take_event!(s::StepState, ev::PairEvent, rule::PairingRule, params, dt
         _set_bound!(s, i, j, t, params, dt)
         return nothing
     end
-    _move_bound!(s, i, j, t, params)
+    _move_bound!(s, i, j, t, params, dt)
     m1 = restamp(s.e[i]; state=:monomer, partner_id=nothing)
     m2 = restamp(s.e[j]; state=:monomer, partner_id=nothing)
     s.e[i], s.e[j] = params.r_react > 0 ? _release(rule, m1, m2, params, s.D[i], s.D[j], unfit) : (m1, m2)
@@ -510,11 +523,11 @@ end
 # The step itself, but for the timestamps, compiled for the pairing rule and the dimension. `partner` holds the index of each
 # molecule's partner, and holds it after the step
 function _advance(e::Vector{E}, partner::Vector{Int}, D::Vector{Float64}, rule::PairingRule, params, dt::Float64,
-                  unfit, ::NTuple{N,Float64}) where {E,N}
+                  unfit, ::NTuple{N,Float64}, field=nothing) where {E,N}
     n = length(e)
     points() = Vector{NTuple{N,Float64}}(undef, n)
     s = StepState{N,E}(copy(e), D, zeros(n), points(), points(), fill(Tuple{Float64,NTuple{N,Float64}}[], n), zeros(n),
-                       fill(Inf, n), partner, zeros(Int, n), PairEvent[])
+                       fill(Inf, n), partner, zeros(Int, n), PairEvent[], field, field === nothing ? D : copy(D))
     for i in 1:n
         partner[i] == 0 ? _set_free!(s, i, 0.0, params, dt) : partner[i] > i && _set_bound!(s, i, partner[i], 0.0, params, dt)
     end
@@ -531,7 +544,7 @@ function _advance(e::Vector{E}, partner::Vector{Int}, D::Vector{Float64}, rule::
         if partner[i] == 0
             s.e[i] = _put(s.e[i], _into_box(s.q[i], params), params.box_size)
         elseif partner[i] > i
-            _move_bound!(s, i, partner[i], dt, params)
+            _move_bound!(s, i, partner[i], dt, params, dt)
         end
     end
     return s.e
@@ -548,7 +561,7 @@ end
 
 """
     update_system(emitters::Vector{<:AbstractDiffusingEmitter}, params::DiffusionSMLMConfig, dt::Float64;
-                  track_D=nothing, moved_immobile=nothing, split_unfit=nothing)
+                  track_D=nothing, moved_immobile=nothing, split_unfit=nothing, field=nothing)
 
 Move all molecules on by the time `dt`. Monomers diffuse with `track_D[track_id]` when the track has an entry,
 otherwise with `params.diff_monomer`, and pair where their paths meet, by the rule `params.k_bind` gives
@@ -566,6 +579,7 @@ step. The molecules keep their order.
 - `split_unfit::Union{Nothing,Base.RefValue{Bool}}=nothing`: Set to `true` when a dissociated pair closer than
   `r_react` cannot be placed `r_react` apart along its axis and stays where it is (`simulate` warns once per run
   from it)
+- `field=nothing`: the prepared maps of a [`Landscape`](@ref), for a 2D run
 
 # Returns
 - `Vector{<:AbstractDiffusingEmitter}`: Updated emitters
@@ -573,7 +587,8 @@ step. The molecules keep their order.
 function update_system(emitters::Vector{<:AbstractDiffusingEmitter}, params::DiffusionSMLMConfig, dt::Float64;
                        track_D::Union{Nothing,Dict{Int,Float64}}=nothing,
                        moved_immobile::Union{Nothing,Base.RefValue{Bool}}=nothing,
-                       split_unfit::Union{Nothing,Base.RefValue{Bool}}=nothing)
+                       split_unfit::Union{Nothing,Base.RefValue{Bool}}=nothing,
+                       field::Union{Nothing,LandscapeField}=nothing)
     isempty(emitters) && return copy(emitters)
     index = Dict(e.track_id => i for (i, e) in enumerate(emitters))
     partner = [e.state == :dimer ? get(index, e.partner_id, 0) : 0 for e in emitters]
@@ -581,14 +596,14 @@ function update_system(emitters::Vector{<:AbstractDiffusingEmitter}, params::Dif
     if any(lost)
         e1 = emitters[findfirst(lost)]
         @warn "dimer partner $(e1.partner_id) of track $(e1.track_id) not found; the emitter is dropped, as in 0.7" maxlog=1
-        return update_system(emitters[.!lost], params, dt; track_D, moved_immobile, split_unfit)
+        return update_system(emitters[.!lost], params, dt; track_D, moved_immobile, split_unfit, field)
     end
     D = Float64[track_D === nothing ? params.diff_monomer : get(track_D, e.track_id, params.diff_monomer)
                 for e in emitters]
-    parts = params.r_react > 0 ? _parts(D, params.box_size, dt) : 1
+    parts = params.r_react > 0 ? _parts(field === nothing ? D : D .* field.mobility.most, params.box_size, dt) : 1
     out = emitters
     for _ in 1:parts
-        out = _advance(out, partner, D, _pairing_rule(params), params, dt / parts, split_unfit, _pos(first(emitters)))
+        out = _advance(out, partner, D, _pairing_rule(params), params, dt / parts, split_unfit, _pos(first(emitters)), field)
     end
     out = [restamp(o; timestamp=e.timestamp + dt) for (o, e) in zip(out, emitters)]
     if moved_immobile !== nothing && params.pair_mobility == :fixed
