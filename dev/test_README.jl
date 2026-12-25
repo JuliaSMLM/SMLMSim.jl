@@ -18,7 +18,7 @@ Quick Start: Static SMLM Simulation
 ==========================================================================#
 
 camera = IdealCamera(128, 128, 0.1)                   # 128×128 pixels, 100nm pixels
-params = StaticSMLMConfig(density=1.0, σ_psf=0.13)    # density 1/μm², PSF 130nm
+params = StaticSMLMConfig(density=1.0, σ_psf=0.13)    # 1 pattern per μm², PSF 130nm
 
 smld_noisy, info = simulate(
     params;                                           # ';' separates positional from keyword args

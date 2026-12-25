@@ -74,7 +74,7 @@ camera = IdealCamera(128, 128, 0.1)  # 128×128 pixels, 100nm pixels
 
 # Create 3D simulation parameters
 params = StaticSMLMConfig(
-    density = 0.5,        # emitters per μm²
+    density = 0.5,        # patterns per μm², here of 8 molecules each
     σ_psf = 0.13,         # PSF width in μm
     ndims = 3,            # 3D simulation
     zrange = [-1.0, 1.0]  # 2μm axial range
@@ -132,6 +132,7 @@ camera = IdealCamera(128, 128, 0.1)  # 128×128 pixels, 100nm pixels
 params = StaticSMLMConfig(
     density = 2.0,        # patterns per μm²
     σ_psf = 0.13,         # 130nm PSF width
+    ndatasets = 1,        # one dataset: images show one, and the default is 10
     nframes = 100,        # 100 frames
     framerate = 20.0      # 20 fps
 )
@@ -194,6 +195,9 @@ fig
 ```
 
 The resulting `images` is a 3D array with dimensions `[height, width, frames]` that can be used for visualization, algorithm testing, or benchmarking localization software.
+
+A run with several datasets repeats the recording: `gen_images` renders the one its keyword `dataset` names, 1 by default, while
+`info.smld_model.emitters` holds the molecules of all. To compare them with the images, take those with the same `dataset`.
 
 ## Advanced: Custom Pattern
 

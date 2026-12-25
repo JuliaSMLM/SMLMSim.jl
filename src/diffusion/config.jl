@@ -158,34 +158,34 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
         camera_framerate, camera_exposure, monomer_mobility, pair_mobility, k_bind
     )
         # Input validation
-        if density <= 0
+        if !(density > 0)
             throw(ArgumentError("Density must be positive"))
         end
-        if box_size <= 0
+        if !(box_size > 0)
             throw(ArgumentError("Box size must be positive"))
         end
-        if diff_monomer < 0
+        if !(diff_monomer >= 0)
             throw(ArgumentError("Monomer diffusion coefficient must be non-negative"))
         end
-        if diff_dimer < 0
+        if !(diff_dimer >= 0)
             throw(ArgumentError("Dimer diffusion coefficient must be non-negative"))
         end
-        if diff_dimer_rot < 0
+        if !(diff_dimer_rot >= 0)
             throw(ArgumentError("Dimer rotational diffusion coefficient must be non-negative"))
         end
-        if k_off < 0
+        if !(k_off >= 0)
             throw(ArgumentError("Dissociation rate must be non-negative"))
         end
-        if r_react < 0
+        if !(r_react >= 0)
             throw(ArgumentError("Reaction radius must be non-negative"))
         end
-        if d_dimer <= 0
+        if !(d_dimer > 0)
             throw(ArgumentError("Dimer separation must be positive"))
         end
-        if dt <= 0
+        if !(dt > 0)
             throw(ArgumentError("Time step must be positive"))
         end
-        if t_max <= 0
+        if !(t_max > 0)
             throw(ArgumentError("Maximum simulation time must be positive"))
         end
         if ndims != 2 && ndims != 3
@@ -195,10 +195,10 @@ Base.@kwdef mutable struct DiffusionSMLMConfig <: SMLMSimParams
             throw(ArgumentError("Boundary condition must be 'periodic' or 'reflecting'"))
         end
         # Camera parameter validation
-        if camera_framerate <= 0
+        if !(camera_framerate > 0)
             throw(ArgumentError("Camera framerate must be positive"))
         end
-        if camera_exposure <= 0
+        if !(camera_exposure > 0)
             throw(ArgumentError("Camera exposure time must be positive"))
         end
         # Monomer mobility mixture validation

@@ -32,7 +32,7 @@ using MicroscopePSFs
 
 # Create or load an SMLD object
 # (This could be from either static or diffusion simulation)
-params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=1000)
+params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=1000, ndatasets=1)  # images show one dataset; the default is 10
 camera = IdealCamera(128, 128, 0.1)  # 128×128 pixels, 100nm pixels
 pattern = Nmer2D(n=6, d=0.2)  # Hexamer with 200nm diameter
 molecule = GenericFluor(1e4, [-50.0 50.0; 1e-2 -1e-2])  # Blinking model
@@ -91,7 +91,7 @@ analysis of the image missed:
 
 ```julia
 on_image(e) = 0 <= e.x <= 6.4 && 0 <= e.y <= 6.4
-truth = filter(on_image, info.smld_model.emitters)
+truth = filter(e -> e.dataset == 1 && on_image(e), info.smld_model.emitters)   # the dataset in the images, here the only one
 ```
 
 In a diffusion run the box is the sample, and a camera inside it is already lit from outside.
@@ -279,15 +279,18 @@ camera_scmos = SCMOSCamera(
     0.95  # Uniform quantum efficiency (could also be a matrix)
 )
 
-# Generate images with realistic spatial artifacts
-# (offset gradient, readnoise stripes, etc.)
-images, img_info = gen_images(smld, psf, bg=10.0, camera_noise=true)
+# Generate images with realistic spatial artifacts (offset gradient, readnoise stripes, etc.),
+# on this camera and not the one that smld was simulated with
+images, img_info = gen_images(smld, psf; camera=camera_scmos, bg=10.0, camera_noise=true)
 ```
 
 This creates realistic spatial artifacts visible in the images, including:
 - **Offset gradients**: Fixed pattern across sensor
 - **Readnoise variation**: Some pixels noisier than others
 - **Gain non-uniformity**: Affects signal scaling
+
+`scmos_noise` on an image of your own needs one of the size of the maps. For a part of the sensor, give a camera with that part of
+its maps; an image of another size is an error.
 
 For demonstration of extreme artifacts, see `dev/scmos_quick_demo.jl` in the repository.
 

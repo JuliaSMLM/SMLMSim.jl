@@ -66,7 +66,7 @@ Parameters for static SMLM simulation with fixed molecular patterns.
 
 ```julia
 Base.@kwdef mutable struct StaticSMLMConfig <: SMLMSimParams
-    density::Float64 = 1.0          # density in particles per square micron
+    density::Float64 = 1.0          # density in patterns per square micron
     σ_psf::Float64 = 0.13           # PSF width in microns
     minphotons::Int = 50            # photons needed to localize, before the camera
     ndatasets::Int = 10             # number of datasets to simulate
@@ -995,7 +995,7 @@ using MicroscopePSFs
 
 # Define a camera and simulation parameters
 camera = IdealCamera(128, 128, 0.1)  # 128×128 pixels, 100nm pixels
-params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=1000)
+params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=1000, ndatasets=1)  # images show one dataset; the default is 10
 
 # Run simulation for an 8-molecule ring pattern
 smld_noisy, info = simulate(
@@ -1055,7 +1055,7 @@ images, img_info = gen_images(smld, psf;
     poisson_noise=true   # Add realistic photon counting noise
 )
 
-println("Simulation complete with $(length(smld.emitters)) emitters")
+println("Simulation complete with $(info.n_emitters) molecules")
 println("Average dimer fraction: $(mean(dimer_fraction))")
 println("Average dimer lifetime: $(avg_lifetime) seconds")
 ```
@@ -1109,6 +1109,7 @@ params = StaticSMLMConfig(
     density = 0.5,
     σ_psf = 0.13,
     nframes = 2000,
+    ndatasets = 1,       # images show one dataset; the default is 10
     ndims = 3,
     zrange = [-1.0, 1.0]
 )
@@ -1136,7 +1137,7 @@ psf_scalar = ScalarPSF(1.4, 0.532, 1.52; zernike_coeffs=zc)
 # Create SplinePSF for speed
 xy_sampling, z_sampling = 0.05, 0.1
 x_range = y_range = -1.0:xy_sampling:1.0
-z_range = -1.0:z_sampling:1.0
+z_range = -1.4:z_sampling:1.4    # the zrange of the pattern centers, ±1 μm, and the pattern's reach beyond it, 0.34 μm: outside there is no light
 psf_spline = SplinePSF(psf_scalar, x_range, y_range, z_range)
 
 # Generate images using the spline PSF with finite support

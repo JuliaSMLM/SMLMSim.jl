@@ -48,6 +48,8 @@ photons = intensity_trace(fluor, 1000, 10.0; burn_in=5.0)
 - burn_in is useful for models with photobleaching to simulate pre-illumination
 - Through 0.7.3 a bleached molecule could hang when the final frame end rounded past the
   CTMC's end time. A state with no transition left now holds through the frame end.
+- `framerate` and `burn_in` are converted to Float64. Through 0.7.4 a Float32 frame rate gave the frames slightly
+  unequal lengths, and `kinetic_model` lost frames whose photons fell just below its threshold.
 - The rate matrix and simulation time are promoted to a common floating point type when
   building the chain. Through 0.7.3 a Float32 rate matrix with a Float64 time failed with a
   method error. Float64 simulations keep the same random draws and photon counts.
@@ -57,12 +59,15 @@ function intensity_trace(f::GenericFluor, nframes::Int, framerate::Real; state1=
     if nframes <= 0
         throw(ArgumentError("Number of frames must be positive"))
     end
-    if framerate <= 0
+    if !(framerate > 0)
         throw(ArgumentError("Frame rate must be positive"))
     end
-    if burn_in < 0
+    if !(burn_in >= 0)
         throw(ArgumentError("burn_in must be non-negative"))
     end
+
+    # The frames' ends are sums of the frame time: in Float32 they round to either side of it
+    framerate, burn_in = Float64(framerate), Float64(burn_in)
 
     # Total simulation time includes burn-in period
     recording_time = nframes / framerate
@@ -197,16 +202,16 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
     if nframes <= 0
         throw(ArgumentError("Number of frames must be positive"))
     end
-    if framerate <= 0
+    if !(framerate > 0)
         throw(ArgumentError("Frame rate must be positive"))
     end
     if ndatasets <= 0
         throw(ArgumentError("Number of datasets must be positive"))
     end
-    if minphotons < 0
+    if !(minphotons >= 0)
         throw(ArgumentError("Minimum photons must be non-negative"))
     end
-    if burn_in < 0
+    if !(burn_in >= 0)
         throw(ArgumentError("burn_in must be non-negative"))
     end
     _check_brightness(brightness, f)
@@ -304,10 +309,11 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
         end
         
         photons = intensity_trace(fm, nframes, framerate; state1=initial_state, burn_in=burn_in)
-        # A factor so large that a photon count overflows: the trace is a Float64 vector, so an
+        # A model whose γ is NaN, or a factor so large that a photon count overflows: the trace is a Float64 vector, so an
         # overflow anywhere in it (a BigFloat model's included) shows as Inf or NaN
-        brightness === nothing || all(isfinite, photons) ||
-            throw(ArgumentError("brightness drew the factor $(brightness_factors[(dd, track_id)]) from $(_brief(brightness)); with the model's γ = $(f.γ) photons/s and the frame rate $framerate Hz it gives a photon count that is not finite as a Float64"))
+        all(isfinite, photons) ||
+            throw(ArgumentError(string(brightness === nothing ? "" : "brightness drew the factor $(brightness_factors[(dd, track_id)]) from $(_brief(brightness)); ",
+                "with the model's γ = $(f.γ) photons/s and the frame rate $framerate Hz it gives a photon count that is not finite as a Float64")))
         framenum = findall(p -> p > 0 && _reaches(p, minphotons), photons)
 
         # Create emitter for each frame whose photons reach the threshold
@@ -414,24 +420,29 @@ Calculate the equilibrium probability distribution for a CTMC rate matrix.
 
 # Details
 For a rate matrix Q, the equilibrium distribution π satisfies π·Q = 0 subject to Σπ = 1.
-This function solves the linear system directly to find the equilibrium distribution.
+This function solves the linear system directly to find the equilibrium distribution. The exit rates are the sums of the other
+rates of each row, whatever the diagonal holds. Through 0.7.4 the diagonal was used as given: in Float32, beside a rate 10^7 times
+faster, a slow rate was lost in it and the result was wrong.
 """
 function compute_equilibrium_distribution(q::Matrix{<:AbstractFloat})
     n_states = size(q, 1)
     
     # Check for proper rate matrix structure (negative diagonals or zero for absorbing, rows sum to zero)
     row_sums = sum(q, dims=2)
-    diag_vals = diag(q)
-    if any(diag_vals .> 0)
+    if any(diag(q) .> 0)
         @warn "Some diagonal elements of rate matrix are positive (should be negative or zero)"
     end
     if !_rows_sum_to_zero(q)
         @warn "Rate matrix rows do not sum to zero (maximum deviation: $(maximum(abs.(row_sums))))"
     end
     
-    # Create the linear system A⋅π = b for equilibrium distribution
+    # Create the linear system A⋅π = b for equilibrium distribution, at least in Float64 and with each exit rate the exact
+    # sum of the rates of its row: rounded, it can miss a slow rate beside a fast one altogether
+    A = Matrix{promote_type(Float64, eltype(q))}(q')
+    for i in 1:n_states
+        A[i, i] = -sum(A[j, i] for j in 1:n_states if j != i; init=0.0)
+    end
     # Replace last row with constraint that probabilities sum to 1
-    A = copy(q')
     A[end, :] .= 1.0
     
     # Right-hand side: all zeros except last element = 1

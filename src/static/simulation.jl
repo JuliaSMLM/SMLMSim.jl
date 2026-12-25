@@ -322,13 +322,16 @@ function simulate(params::StaticSMLMConfig;
         smld_true=smld_true,
         smld_model=smld_model,
         n_patterns=n_patterns,
-        n_emitters=length(smld_true.emitters),
+        n_emitters=_n_molecules(smld_true.emitters),
         n_localizations=length(smld_noisy.emitters),
         n_frames=params.nframes
     )
 
     return smld_noisy, info
 end
+
+# The number of molecules in records, as `kinetic_model` tells them apart: a record with track_id 0 is one of its own. Internal.
+_n_molecules(es) = count(e -> e.track_id == 0, es) + length(Set(e.track_id for e in es if e.track_id != 0))
 
 # The largest distance of a pattern's binding sites from its center, the point uniform2D and
 # uniform3D place it at and rotate it about (0 for a point pattern). A 3D pattern is rotated in

@@ -20,6 +20,7 @@ Non-integer and negative values are handled specially:
 - Non-integer values are accepted (treating them as expected photon counts)
 - Negative values are clipped to zero before applying noise
 - Zero values remain zero (as Poisson(0) always returns 0)
+- NaN throws `ArgumentError`; through 0.7.4 it became zero
 
 # Example
 ```julia
@@ -62,6 +63,7 @@ poisson_noise!(image)  # image is modified in-place
 ```
 """
 function poisson_noise!(image::AbstractArray{T}) where T<:Real
+    _check_no_nan(image)
     # Apply Poisson noise to each element in-place
     for i in eachindex(image)
         # Clip negative values to 0
@@ -77,6 +79,9 @@ function poisson_noise!(image::AbstractArray{T}) where T<:Real
 
     return nothing
 end
+
+# A NaN in an image, from the photons of a molecule or a background, would turn into a dark pixel. Internal.
+_check_no_nan(image) = any(isnan, image) && throw(ArgumentError("the image holds NaN: check the photons of the molecules and the background"))
 
 """
     LineNoise(; sd, corr_length=Inf, neighbor=0.0, dims=2)
@@ -171,7 +176,9 @@ Apply realistic sCMOS camera noise model to an image.
 
 # Arguments
 - `image::AbstractMatrix{T}`: Input image with values representing photon counts
-- `camera::SCMOSCamera`: sCMOS camera with calibration parameters (offset, gain, readnoise, qe)
+- `camera::SCMOSCamera`: sCMOS camera with calibration parameters (offset, gain, readnoise, qe). When one of them is a map, the
+  image must have the map's size, else `DimensionMismatch`: for a part of the sensor, give a camera with that part of the maps.
+  Through 0.7.4 a smaller image got the calibration of the sensor's first corner
 
 # Keyword arguments
 - `line_noise::Union{Nothing,LineNoise}=nothing`: noise shared by the pixels of a line, see [`LineNoise`](@ref)
@@ -239,6 +246,12 @@ scmos_noise!(image, camera)  # image is modified in-place
 function scmos_noise!(image::AbstractMatrix{T}, camera::SCMOSCamera;
                       line_noise::Union{Nothing,LineNoise}=nothing) where T<:Real
     height, width = size(image)
+    for name in (:offset, :gain, :readnoise, :qe)
+        value = getfield(camera, name)
+        value isa Number || size(value) == size(image) || throw(DimensionMismatch(string("the camera's $name is a map of $(join(size(value), " × ")) ",
+            "pixels and the image has $(join(size(image), " × ")); for a part of the sensor, give a camera with that part of its maps")))
+    end
+    _check_no_nan(image)
 
     # Apply sCMOS noise model to each pixel in-place
     for j in 1:width

@@ -172,6 +172,8 @@ have both frame number and timestamp information, and a SimInfo.
   - A Vector of diffusing emitters keeps each emitter's own `photons`, gets fresh D draws,
     and is deduplicated to the latest record per track_id (with a warning) if track_ids
     repeat.
+  - Molecules of several datasets, as in the joined end states of independent runs, would pair with each other: they
+    throw `ArgumentError` unless `r_react = 0`. Run each dataset by itself. Through 0.7.4 they paired.
   - An SMLD from `simulate` is deprecated (one warning per session) and removed in 0.8.0;
     pass `info.end_state` instead. It still resumes at the end state recovered from the
     records (`extract_end_state`) and carries each track's D and γ forward.

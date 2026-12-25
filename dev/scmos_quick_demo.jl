@@ -101,7 +101,7 @@ println("    Range: $(round(minimum(img_ideal), digits=2)) - $(round(maximum(img
 # Check that sCMOS adds the offset pattern
 img_diff = img_scmos[:,:,1] - img_ideal[:,:,1]
 println("\nsCMOS vs Ideal difference:")
-println("  Mean offset added: $(round(mean(img_diff), digits=2)) ADU")
+println("  Mean: $(round(mean(img_diff), digits=2)) ADU (the offset, and the photons scaled by qe / gain - 1)")
 println("  Std of difference: $(round(std(img_diff), digits=2)) ADU")
 println("  Range: $(round(minimum(img_diff), digits=2)) - $(round(maximum(img_diff), digits=2)) ADU")
 
@@ -125,7 +125,7 @@ open("dev/outputs/scmos_quick_demo_summary.txt", "w") do f
     println(f, "  Clean: Mean=$(round(mean(img_clean), digits=2)), Std=$(round(std(img_clean), digits=2))")
     println(f, "  sCMOS: Mean=$(round(mean(img_scmos), digits=2)), Std=$(round(std(img_scmos), digits=2))")
     println(f, "  Ideal: Mean=$(round(mean(img_ideal), digits=2)), Std=$(round(std(img_ideal), digits=2))")
-    println(f, "\nOffset added by sCMOS: $(round(mean(img_diff), digits=2)) ADU")
+    println(f, "\nMean difference, sCMOS minus ideal: $(round(mean(img_diff), digits=2)) ADU")
     println(f, "\nRow gradient:")
     println(f, "  First: $(round(row_means[1], digits=2)) ADU")
     println(f, "  Middle: $(round(row_means[div(n_pixels,2)], digits=2)) ADU")

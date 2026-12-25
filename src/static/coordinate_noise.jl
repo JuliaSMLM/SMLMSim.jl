@@ -162,8 +162,10 @@ end
 # of its own so that its type is known in the loop; the field of an SMLD has an abstract type
 function _localize(smld::BasicSMLD, σ_psf, minphotons, camera)
     new_emitters = similar(smld.emitters, 0)
+    isnan(minphotons) && throw(ArgumentError("minphotons is NaN"))
 
     for emitter in smld.emitters
+        isnan(emitter.photons) && throw(ArgumentError("the photons of an emitter are NaN (track_id $(emitter.track_id), frame $(emitter.frame))"))
         _reaches(emitter.photons, minphotons) || continue
         if emitter.photons <= 0
             error("Emitter photon count must be positive")
