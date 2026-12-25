@@ -7,7 +7,8 @@ This file contains helper functions for working with tracks (trajectories) in SM
 """
     get_track(smld::BasicSMLD, id::Int)
 
-Return a new SMLD containing only emitters with the specified track_id.
+Return a new SMLD containing only emitters with the specified track_id, of every dataset. In a static run one number is
+one molecule in all datasets. Runs that were joined number their molecules alike: take one of them at a time.
 
 # Arguments
 - `smld::BasicSMLD`: The original SMLD
@@ -40,7 +41,8 @@ end
 """
     get_num_tracks(smld::BasicSMLD)
 
-Return the number of unique tracks (based on track_id) in the SMLD.
+Return the number of unique tracks (based on track_id) in the SMLD. The same number in two datasets counts once, as in a
+static run, where it is the same molecule; joined runs that number their molecules alike must be counted one at a time.
 
 # Arguments
 - `smld::BasicSMLD`: The SMLD to analyze
@@ -68,7 +70,8 @@ end
 """
     get_tracks(smld::BasicSMLD)
 
-Return a vector of SMLD objects, one for each unique track (based on track_id).
+Return a vector of SMLD objects, one for each unique track (based on track_id), with its emitters of every dataset. Runs that
+were joined number their molecules alike: take one of them at a time.
 
 # Arguments
 - `smld::BasicSMLD`: The original SMLD

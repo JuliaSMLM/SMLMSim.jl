@@ -101,9 +101,12 @@ end
     analyze_dimer_fraction(smld::BasicSMLD)
 
 Calculate the exposure-averaged fraction of molecules bound in dimers per frame, in [0, 1].
-For each (frame, track_id), count the fraction of records with `state == :dimer`, then
-average those fractions over the tracks in each frame. Record order does not affect the
-result; only `frame`, `track_id`, and `state` are needed from each emitter.
+For each (frame, dataset, track_id), count the fraction of records with `state == :dimer`, then
+average those fractions over the molecules in each frame, those of every dataset. Record order does not affect the
+result; only `frame`, `track_id`, and `state` are needed from each emitter, and `dataset` counts when it is there. Join runs
+with `merge_smld(...; adjust_datasets=true)`, and the parts of one continued run with `adjust_frames=true` as well, which gives
+the result of the run in one piece. Throws an `ArgumentError` when a molecule is at two places at one time, as in runs joined
+without either.
 Through 0.7.3 the numerator counted sub-step records and divided by two, so the reported
 value depended on the number of sub-steps and could exceed 1; with one record per molecule
 it reported half the fraction of molecules bound.
@@ -122,14 +125,15 @@ frames, fractions = analyze_dimer_fraction(smld)
 ```
 """
 function analyze_dimer_fraction(smld::BasicSMLD)
-    # Count bound and total records independently for every track in every frame.
-    by_frame = Dict{Int,Dict{Int,Tuple{Int,Int}}}()
+    _histories(smld.emitters; times=false)      # refuses runs joined without telling their molecules apart
+    # Count bound and total records independently for every molecule in every frame.
+    by_frame = Dict{Int,Dict{Tuple{Int,Int},Tuple{Int,Int}}}()
     for e in smld.emitters
         tracks = get!(by_frame, e.frame) do
-            Dict{Int,Tuple{Int,Int}}()
+            Dict{Tuple{Int,Int},Tuple{Int,Int}}()
         end
-        n_bound, n_records = get(tracks, e.track_id, (0, 0))
-        tracks[e.track_id] = (n_bound + (e.state == :dimer), n_records + 1)
+        n_bound, n_records = get(tracks, _molecule(e), (0, 0))
+        tracks[_molecule(e)] = (n_bound + (e.state == :dimer), n_records + 1)
     end
 
     frames = sort!(collect(keys(by_frame)))
@@ -143,8 +147,37 @@ function analyze_dimer_fraction(smld::BasicSMLD)
     return frames, fractions
 end
 
+# Which molecule a record belongs to: joined runs, one a dataset, number their molecules alike. A record without a dataset is of the first
+_molecule(e) = (hasproperty(e, :dataset) ? Int(e.dataset) : 1, Int(e.track_id))
+
 # Frame-only records remain supported; equal temporal keys keep their input order.
 _record_time_key(e) = hasproperty(e, :timestamp) ? (e.frame, e.timestamp) : (e.frame,)
+
+# The indices of the records of each molecule, by (dataset, track_id), sorted stably by frame and time. Refuses what cannot be one
+# molecule: two places at one time and, where the caller subtracts or returns times, a time that does not go on from one frame to
+# the next. `advice` ends the first message. Internal.
+function _histories(emitters; times::Bool,
+                    advice="analyze each run on its own, or join them with merge_smld(...; adjust_datasets=true)")
+    histories = Dict{Tuple{Int,Int},Vector{Int}}()
+    for (i, e) in enumerate(emitters)
+        push!(get!(histories, _molecule(e), Int[]), i)
+    end
+    for ((dataset, id), idx) in histories
+        sort!(idx, by=i -> _record_time_key(emitters[i]), alg=MergeSort)
+        for k in 2:length(idx)
+            a, b = emitters[idx[k-1]], emitters[idx[k]]
+            hasproperty(a, :timestamp) && hasproperty(b, :timestamp) || continue
+            _record_time_key(a) == _record_time_key(b) && (a.x, a.y) != (b.x, b.y) &&
+                throw(ArgumentError(string("molecule $id of dataset $dataset is at two places at the time $(a.timestamp) s, as when ",
+                    "joined runs number their molecules alike; ", advice)))
+            times && b.frame != a.frame && b.timestamp <= a.timestamp &&
+                throw(ArgumentError(string("the time of molecule $id of dataset $dataset does not go on from frame $(a.frame) ($(a.timestamp) s) to ",
+                    "frame $(b.frame) ($(b.timestamp) s), as in runs, or parts of a continued run, joined with merge_smld(...; adjust_frames=true) ",
+                    "alone; join them with adjust_datasets=true as well, which keeps the times of each apart")))
+        end
+    end
+    return histories
+end
 
 """
     track_state_changes(smld::BasicSMLD)
@@ -154,6 +187,10 @@ For simulation output, the result does not depend on record order: each track is
 stably by `(frame, timestamp)`. Records without timestamps are sorted by frame only;
 equal sort keys retain their input order. Through 0.7.3 sub-step records within a frame
 kept their input order, so reversing or shuffling simulation output could change the history.
+The parts of one continued run joined with `merge_smld(...; adjust_frames=true, adjust_datasets=true)` give the history of the
+run in one piece: a molecule number in datasets that follow one another in frames is read as one molecule. Take independent
+runs one at a time, since they number their molecules alike. Throws an `ArgumentError` when two datasets that overlap in
+frames have a molecule of the same number, or when a molecule is at two places at one time.
 
 # Arguments
 - `smld::BasicSMLD`: SMLD containing all emitters
@@ -174,35 +211,34 @@ states = [h[2] for h in history]
 ```
 """
 function track_state_changes(smld::BasicSMLD)
-    # Fix insertion order too, so callers aggregate histories in the same order.
-    molecule_ids = sort!(unique([e.track_id for e in smld.emitters]))
-    
-    # Initialize state history
-    state_history = Dict{Int, Vector{Tuple{Int, Symbol}}}()
-    
-    # For each molecule, track state changes
-    for id in molecule_ids
-        # Get all emitters for this molecule, ordered by frame and sub-step time.
-        mol_emitters = filter(e -> e.track_id == id, smld.emitters)
-        sort!(mol_emitters, by=_record_time_key, alg=MergeSort)
-        
-        # Extract frame and state
-        history = [(e.frame, e.state) for e in mol_emitters]
-        
-        # Remove consecutive duplicates
-        unique_history = Vector{Tuple{Int, Symbol}}()
-        last_state = nothing
-        
-        for (frame, state) in history
-            if state != last_state
-                push!(unique_history, (frame, state))
-                last_state = state
-            end
-        end
-        
-        state_history[id] = unique_history
+    histories = _histories(smld.emitters; times=false, advice=string("analyze each run on its own; the parts of one continued run ",
+        "can be joined with merge_smld(...; adjust_frames=true, adjust_datasets=true)"))
+
+    # First and last frame of each dataset: the parts of one run follow one another, independent runs side by side overlap
+    spans = Dict{Int, Tuple{Int, Int}}()
+    for e in smld.emitters
+        dataset = first(_molecule(e))
+        lo, hi = get(spans, dataset, (e.frame, e.frame))
+        spans[dataset] = (min(lo, e.frame), max(hi, e.frame))
     end
-    
+
+    # By molecule, then its datasets in the order of their frames. The fixed insertion order lets callers aggregate histories in the same order.
+    state_history = Dict{Int, Vector{Tuple{Int, Symbol}}}()
+    before = 0      # the dataset read just before
+    for (dataset, id) in sort!(collect(keys(histories)); by=((dataset, id),) -> (id, spans[dataset], dataset))
+        haskey(state_history, id) && spans[dataset][1] <= spans[before][2] &&
+            throw(ArgumentError(string("datasets $before and $dataset overlap in frames and both have a molecule $id; take one dataset at a time, ",
+                "for example with SMLMData's @filter(smld, dataset == $dataset), or join the parts of one continued run with ",
+                "merge_smld(...; adjust_frames=true, adjust_datasets=true)")))
+        history = get!(state_history, id, Tuple{Int, Symbol}[])
+        # Keep a record only where the state differs from the one before
+        for i in histories[(dataset, id)]
+            e = smld.emitters[i]
+            (isempty(history) || last(history)[2] != e.state) && push!(history, (e.frame, e.state))
+        end
+        before = dataset
+    end
+
     return state_history
 end
 
@@ -219,8 +255,12 @@ A bound interval starts at its first `:dimer` record. A completed interval ends 
 following `:monomer` record and counts one break; an unfinished interval ends at the track's
 last record and counts no break. Durations are timestamp differences when available,
 otherwise frame differences divided by `camera_framerate` from the simulation metadata.
-Return `0.0` when there is no bound time, and `Inf` when there is positive bound time but no
-observed break: the estimate diverges. When camera exposure is shorter than the frame period,
+The intervals of every molecule of every dataset count. Join runs with `merge_smld(...; adjust_datasets=true)`, and the parts of
+one continued run with `adjust_frames=true` as well. An interval cut between two parts counts as unfinished in the first and goes
+on in the second; the time between the two parts, and a break in it, are not counted, so each part needs at least two records of
+a molecule. Throws an `ArgumentError` when a molecule is at two places at one time or its time does not go on from one frame to
+the next, as in runs joined without `adjust_datasets=true`. Return `0.0` when there is no bound time, and `Inf` when there is
+positive bound time but no observed break: the estimate diverges. When camera exposure is shorter than the frame period,
 a break during the gap appears at the next frame's first record.
 
 Through 0.7.3 a dimer still bound at the end counted as lifetime 0; the first 0.7.4 work
@@ -238,10 +278,7 @@ input order, so reversing or shuffling simulation output could change the lifeti
 
 """
 function analyze_dimer_lifetime(smld::BasicSMLD)
-    by_track = Dict{Int,Vector{Int}}()
-    for (i, e) in enumerate(smld.emitters)
-        push!(get!(by_track, e.track_id, Int[]), i)
-    end
+    histories = _histories(smld.emitters; times=true)
 
     interval_duration(start, stop) = if hasproperty(start, :timestamp) && hasproperty(stop, :timestamp)
         Float64(stop.timestamp - start.timestamp)
@@ -253,9 +290,8 @@ function analyze_dimer_lifetime(smld::BasicSMLD)
     total_bound_time = 0.0
     breaks = 0
     # Fix the aggregation order as well as the chronology within each track.
-    for id in sort!(collect(keys(by_track)))
-        idx = by_track[id]
-        sort!(idx, by=i -> _record_time_key(smld.emitters[i]), alg=MergeSort)
+    for molecule in sort!(collect(keys(histories)))
+        idx = histories[molecule]
         dimer_start = nothing
         for i in idx
             e = smld.emitters[i]
@@ -280,8 +316,11 @@ end
 
 Per-frame dimer ground truth for every molecule in a diffusion simulation.
 
-Returns a `Vector` of `NamedTuple{(:frame, :track_id, :partner_id, :bound_fraction, :t_form, :t_break, :mixed)}`,
-one row per (frame, track_id) present, sorted by (frame, track_id).
+Returns a `Vector` of `NamedTuple{(:frame, :track_id, :partner_id, :bound_fraction, :t_form, :t_break, :mixed, :dataset)}`,
+one row per (frame, dataset, track_id) present, in that order. Join runs with `merge_smld(...; adjust_datasets=true)`, and the
+parts of one continued run with `adjust_frames=true` as well; `t_form` and `t_break` are then times in their own run or part, and a
+change between two parts is not seen. Throws an `ArgumentError` when a molecule is at two places at one time or its time does
+not go on from one frame to the next, as in runs joined without `adjust_datasets=true`.
 
 - `bound_fraction`: fraction of the track's records in that frame with `state == :dimer`
 - `partner_id::Int`: partner of the last bound record in the frame, or `0` if none was bound
@@ -293,7 +332,9 @@ one row per (frame, track_id) present, sorted by (frame, track_id).
   a track there from its `"monomer_class"` and the `monomer_mobility` of `"simulation_parameters"`, else
   that config's `diff_monomer` (the D a track without a saved D moves with); `false` when unbound or
   when a D is not known. Two mobile partners with different D, or two
-  immobile ones, are not mixed.
+  immobile ones, are not mixed. The metadata hold the settings and D of one run's molecules, by `track_id`: for joined runs
+  it warns that `mixed` can be wrong (it is right for the parts of one continued run); call this for each run
+- `dataset::Int`: dataset of the molecule
 
 This is sub-step resolution. With exposure shorter than the frame period, a change that
 happens during the gap between exposures shows at the next frame's first record.
@@ -301,15 +342,14 @@ The result does not depend on simulation record order: tracks are sorted stably 
 `(frame, timestamp)`, with equal sort keys retaining their input order.
 """
 function frame_dimer_truth(smld::BasicSMLD)
-    by_track = Dict{Int,Vector{Int}}()
-    for (i, e) in enumerate(smld.emitters)
-        push!(get!(by_track, e.track_id, Int[]), i)
-    end
+    histories = _histories(smld.emitters; times=true)
 
     Dsaved = get(smld.metadata, "monomer_D", nothing)
     class = get(smld.metadata, "monomer_class", nothing)
     cfg = get(smld.metadata, "simulation_parameters", nothing)
     mix = cfg isa DiffusionSMLMConfig ? cfg.monomer_mobility : Tuple{Float64,Float64}[]
+    any(k -> haskey(smld.metadata, k), ("merged_from", "concatenated_from")) &&
+        @warn "frame_dimer_truth: joined runs keep the diffusion coefficients of the first run only, so the field `mixed` can be wrong for the others, unless they continue it; call it for each run on its own"
     # The D each track moved with: its saved D, else its class's D in the saved mixture, else the run's diff_monomer
     D_of(id) = Dsaved !== nothing && haskey(Dsaved, id) ? Float64(Dsaved[id]) :
                class !== nothing && haskey(class, id) && 1 <= class[id] <= length(mix) ? mix[class[id]][2] :
@@ -320,10 +360,9 @@ function frame_dimer_truth(smld::BasicSMLD)
         return D1 !== nothing && D2 !== nothing && ((D1 == 0) ⊻ (D2 == 0))
     end
 
-    rows = NamedTuple{(:frame, :track_id, :partner_id, :bound_fraction, :t_form, :t_break, :mixed),
-                      Tuple{Int,Int,Int,Float64,Float64,Float64,Bool}}[]
-    for (id, idx) in by_track
-        sort!(idx, by=i -> _record_time_key(smld.emitters[i]), alg=MergeSort)
+    rows = NamedTuple{(:frame, :track_id, :partner_id, :bound_fraction, :t_form, :t_break, :mixed, :dataset),
+                      Tuple{Int,Int,Int,Float64,Float64,Float64,Bool,Int}}[]
+    for ((dataset, id), idx) in histories
         recs = smld.emitters[idx]
         # Records are frame/time sorted, so each frame is one contiguous run.
         n = 0
@@ -335,7 +374,7 @@ function frame_dimer_truth(smld::BasicSMLD)
             if k > 1 && e.frame != recs[k-1].frame
                 push!(rows, (frame=recs[k-1].frame, track_id=id, partner_id=partner,
                              bound_fraction=n_bound / n, t_form=t_form, t_break=t_break,
-                             mixed=is_mixed(id, partner)))
+                             mixed=is_mixed(id, partner), dataset=dataset))
                 n = 0
                 n_bound = 0
                 partner = 0
@@ -358,8 +397,8 @@ function frame_dimer_truth(smld::BasicSMLD)
         end
         push!(rows, (frame=recs[end].frame, track_id=id, partner_id=partner,
                      bound_fraction=n_bound / n, t_form=t_form, t_break=t_break,
-                     mixed=is_mixed(id, partner)))
+                     mixed=is_mixed(id, partner), dataset=dataset))
     end
-    sort!(rows, by = r -> (r.frame, r.track_id))
+    sort!(rows, by = r -> (r.frame, r.dataset, r.track_id))
     return rows
 end

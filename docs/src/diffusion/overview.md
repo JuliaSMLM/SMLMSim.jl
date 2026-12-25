@@ -285,12 +285,17 @@ dimer_smld = get_dimers(smld)
 
 To quantify the formation of dimers over time:
 
-`analyze_dimer_fraction` returns the exposure-averaged fraction of molecules bound, in [0, 1].
-For each (frame, track_id), it counts the fraction of records with `state == :dimer`, then
-averages over tracks. Only `frame`, `track_id`, and `state` are needed, and record order does
-not affect the result. Through 0.7.3 it counted sub-step records divided by two, making the
-result depend on the number of sub-steps and allowing values above 1; with one record per
-molecule it returned half the bound fraction.
+`analyze_dimer_fraction` returns the exposure-averaged fraction of molecules bound, in [0, 1]. For
+each molecule and frame, it counts the fraction of records with `state == :dimer`, then averages
+over molecules. Only `frame`, `track_id`, and `state` are needed, and record order does not affect
+the result. Molecules of different datasets are told apart, so several runs joined with
+`merge_smld(...; adjust_datasets=true)` of SMLMData can be analyzed together, here and below. Join
+the parts of one continued run with `merge_smld(...; adjust_frames=true, adjust_datasets=true)`: the
+fraction is then that of the run in one piece, and the lifetime lacks only the time between two
+parts, so each part needs at least two records of a molecule. Through 0.7.3
+`analyze_dimer_fraction` counted sub-step records divided by two, making the result depend on the
+number of sub-steps and allowing values above 1; with one record per molecule it returned half the
+bound fraction.
 
 ```julia
 # Calculate fraction of molecules in dimer state
