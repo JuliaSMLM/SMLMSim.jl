@@ -758,7 +758,8 @@ bound = filter(e -> e.state == :bound, smld.emitters)               # the others
 
 - Crossing rates do not depend on `dt`. Barriers a distance `L` apart give the long-time `D / (1 + D / (permeability * L))`.
 - `∂c/∂t = ∇·(D ρ ∇(c / ρ))`, `ρ` the density map: at equilibrium free molecules keep to `ρ`, and without a map are spread evenly, in slow
-  places too. Pairs keep to the product of `ρ` at their two molecules.
+  places too. With pairing, give a finite `k_bind`: pairs then keep to the product of `ρ` at their two molecules, and free ones to `ρ`. With
+  `k_bind = Inf`, pairs collect where molecules are fast.
 - Share bound at equilibrium: `K / (1 + K)`, `K = (share of the free molecules within distance) * k_on / k_off`.
 
 #### Diffusion Analysis

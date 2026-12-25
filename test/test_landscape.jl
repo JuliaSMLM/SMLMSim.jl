@@ -158,6 +158,10 @@ end
         end
         @test ID._between(0.7, nextfloat(0.7)) ≈ 0.7
         @test ID._between(0.2, 0.8) ≈ 0.16 * log(4) / 0.6
+        for (a, b, cap) in ((0.2, 0.8, 0.5), (0.8, 0.2, 0.1), (0.3, 0.3, 1.0), (0.2, 0.8, 0.9))
+            @test ID._between(a, b, cap) ≈ mean(min(1 / (u / a + (1 - u) / b), cap) for u in 0.0005:0.001:1) rtol = 1e-5
+        end
+        @test ID._between(0.0, 0.8, 0.5) == 0
     end
 
     # chi^2 of the counts of places in the pixels (0.1 μm, box of 1 μm) of a density map, as a number of standard deviations
@@ -203,10 +207,10 @@ end
 
     @testset "a density map with barriers: the flow across layers that differ in both, and equilibrium" begin
         Random.seed!(81)
-        w, D, r, q = 0.1, 0.2, 4.0, 0.5
+        w, D, q = 0.1, 0.2, 0.5
         dense(x) = isodd(floor(Int, x / w))
-        density, mobility = DensityMap((x, y) -> dense(x) ? r : 1.0, 1.0; pixel_size=w), MobilityMap((x, y) -> dense(x) ? q : 1.0, 1.0; pixel_size=w)
-        for κ in (Inf, 5.0)
+        for (r, κ) in ((4.0, Inf), (4.0, 5.0))
+            density, mobility = DensityMap((x, y) -> dense(x) ? r : 1.0, 1.0; pixel_size=w), MobilityMap((x, y) -> dense(x) ? q : 1.0, 1.0; pixel_size=w)
             barriers = LineBarriers(upright(0:w:0.95, 1.0); permeability=κ)
             f = ID.LandscapeField(Landscape(; density, mobility, barriers, resolution=0.02), settings(; D))
             (across, _), errors = long_time_D(f, settings(; D), 0.2, 0.6, 2500)
@@ -214,6 +218,16 @@ end
             resistance = w / D + w / (q * D * r) + 2 / κ
             @test abs(across - 2w / ((1 + r) / 2 * resistance)) < 4.5errors[1]
             @test errors[1] / across < 0.05
+        end
+        # barriers exactly at a strong jump: from the side of the lower density, molecules pass at the rate κ. Two halves, each mixed fast
+        n, L, κ, t = 4000, 0.4, 0.2, 0.2
+        for r in (10.0, 100.0)
+            p = settings(; L, D=0.5, dt=t)
+            f = ID.LandscapeField(Landscape(density=DensityMap([1.0 r; 1.0 r]; pixel_size=L / 2), barriers=LineBarriers(upright([0.0, L / 2], L); permeability=κ),
+                                            resolution=0.02), p)
+            expected = r / (1 + r) * (1 - exp(-2κ * (1 + 1 / r) / (L / 2) * t))
+            crossed = count(_ -> ID._roam(f, (L / 2 * rand(), L * rand()), false, 0.5, p, t)[1][1] > L / 2, 1:n) / n
+            @test abs(crossed - expected) < 4.5 * sqrt(expected * (1 - expected) / n)
         end
         lines = [(a = (rand(), rand()); t = 2π * rand(); (a, a .+ 0.25 .* (cos(t), sin(t)))) for _ in 1:30]
         p = settings(; D=0.3, dt=0.02)
@@ -269,6 +283,35 @@ end
         @test abs(mean(right) - r^2 / (1 + r^2)) < 4.5 * sqrt(0.09 / length(right))
         free = [a.x > L / 2 for e in ends if e[1].state == :monomer for a in e]
         @test abs(mean(free) - r / (1 + r)) < 4.5 * sqrt(0.1875 / length(free))
+    end
+
+    @testset "pairs at the first touch: as many on a map as where its value holds everywhere" begin
+        Random.seed!(85)
+        n, dt = 6000, 0.005
+        pair(d) = [DiffusingEmitter2D{Float64}(0.5 + (i - 1.5) * d, 0.5, 1, 0, 1, 1, i, :monomer, nothing) for i in 1:2]
+        function formed(D, landscape)
+            p = settings(; D, dt, d_dimer=0.05)
+            p.r_react = 0.04
+            f = landscape === nothing ? nothing : ID.LandscapeField(landscape, p)
+            return count(1:n) do _
+                e = pair(0.1)
+                for _ in 1:4; e = ID.update_system(e, p, dt; field=f); end
+                e[1].state == :dimer
+            end / n
+        end
+        near(x, y) = hypot(x - 0.5, y - 0.5) < 0.4
+        expected = formed(0.1, nothing)
+        @test 0.2 < expected < 0.8
+        for landscape in (Landscape(mobility=MobilityMap(fill(0.25, 2, 2); pixel_size=0.5)),
+                          Landscape(mobility=MobilityMap((x, y) -> near(x, y) ? 0.25 : 1.0, 1.0), density=DensityMap((x, y) -> near(x, y) ? 1.0 : 0.6, 1.0)))
+            @test abs(formed(0.4, landscape) - expected) < 4.5 * sqrt(2 * expected * (1 - expected) / n)
+        end
+        # through `simulate`: a map with one value is another diffusion coefficient
+        p = settings(; D=0.4, dt=0.01, t_max=0.02, density=400.0, k_bind=1e-6)
+        p.r_react = 0.01
+        e = simulate(p; landscape=Landscape(mobility=MobilityMap(fill(0.25, 2, 2); pixel_size=0.5)))[1].emitters
+        moved = [abs2(rem(b.x - a.x, 1.0, RoundNearest)) for (a, b) in zip(e, e[401:end])]
+        @test mean(moved) ≈ 2 * 0.1 * 0.01 rtol = 4.5 * sqrt(2 / 400)
     end
 
     @testset "a run: states, continuation, and nothing changed by what has no effect" begin
@@ -338,6 +381,18 @@ end
             second_half, _ = simulate(p; landscape, starting_conditions=info.end_state)
             @test [(e.x, e.y, e.state) for e in [first_half.emitters; second_half.emitters]] == [(e.x, e.y, e.state) for e in whole.emitters]
         end
+        # pairs given at the start, in a run without pairing: two halves are the whole, also when the last pair broke in the first
+        p = settings(; L=3.0, dt=0.01, t_max=0.2, k_off=50.0, d_dimer=0.05)
+        landscape = Landscape(density=DensityMap([1.0 2.0; 2.0 1.0]; pixel_size=1.5), resolution=0.02)
+        start = [DiffusingEmitter2D{Float64}(1.0 + 0.05i, 1.0, 1, 0, 1, 1, i, :dimer, 3 - i) for i in 1:2]
+        Random.seed!(86)
+        whole, info = simulate(p; landscape, starting_conditions=start)
+        @test whole.emitters[1].state == :dimer && info.end_state.emitters[1].state == :monomer
+        p.t_max = 0.1
+        Random.seed!(86)
+        first_half, info = simulate(p; landscape, starting_conditions=start)
+        second_half, _ = simulate(p; landscape, starting_conditions=info.end_state)
+        @test [(e.x, e.y, e.state) for e in [first_half.emitters; second_half.emitters]] == [(e.x, e.y, e.state) for e in whole.emitters]
         # molecules put where the map is 0 stay where they are put at the start, and find their way out
         p = settings(; L=1.0, D=0.3, dt=0.1, t_max=3.0, boundary="reflecting")
         start = [DiffusingEmitter2D{Float64}(0.1 * rand(), rand(), 1, 0, 1, 1, i, :monomer, nothing) for i in 1:200]
@@ -384,6 +439,8 @@ end
         landscape = Landscape(; barriers)
         @test_throws "2D" simulate(settings(ndims=3); landscape)
         @test_throws "r_react = 0" simulate(DiffusionSMLMConfig(); landscape)
+        zeros_in = Landscape(mobility=MobilityMap([0.0 1.0; 1.0 1.0]; pixel_size=0.5))
+        @test_throws "density of 0" simulate(settings(r_react=0.01); landscape=zeros_in)
         molecule(T, state, partner) = DiffusingEmitter2D{T}(0.5, 0.5, 100, 0, 1, 1, state == :dimer ? 3 - partner : 1, state, partner)
         @test_throws "pairs" simulate(settings(); landscape, starting_conditions=[molecule(Float64, :dimer, 2), molecule(Float64, :dimer, 1)])
         @test_throws "Float64" simulate(settings(); landscape, starting_conditions=[molecule(Float32, :monomer, nothing)])

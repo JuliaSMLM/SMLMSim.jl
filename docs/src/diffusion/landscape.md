@@ -80,7 +80,8 @@ gather, say so: with a density map, or with binding.
 
 Each move is drawn with the largest coefficient of the map, and accepted with the harmonic mean of the coefficient along its path
 over that largest one. The flow across layers of different mobility is then right for moves of any length. Nobody enters a place with the
-value 0, but a thin wall of such pixels leaks where they touch only at their corners: for walls, use barriers with `permeability = 0`.
+value 0, but a thin wall of such pixels leaks where they touch only at their corners: for walls, use barriers with `permeability = 0`. A run
+whose molecules pair refuses a map with zeros, since a bond that forms or breaks could put a molecule where it can never leave.
 
 ## A density that lasts
 
@@ -108,7 +109,7 @@ near(1.5), near(3.5)
 
 Each molecule comes and goes, and the pattern stays. A new run starts its molecules at random places drawn from the map, so at
 equilibrium. With `starting_conditions` they start where these put them, and come to the map in the time it takes them to
-diffuse from one crowded place to the next.
+diffuse from one crowded place to the next, which is long where the mobility is low.
 
 **With a mobility map.** The two are independent. The density map alone sets where molecules are at equilibrium, the mobility map how fast
 they move there: the drift ``D \nabla \ln \rho + \nabla D`` holds both parts. Over times too short to notice the map, the mean squared displacement is
@@ -127,10 +128,12 @@ less often, in the ratio of the densities.
 **With binding.** The free molecules keep to the map. Those held by a line come on top, so near lines there are more molecules in all than the
 map says.
 
-**Pairs.** Each molecule of a pair feels the map as it does alone, so a pair is held in crowded places twice as strongly: the density of pairs
-at equilibrium goes with the product of the map at the two, nearly ``\rho^2``. This is what binding and coming apart at the same rates
-everywhere give, and it leaves the free molecules on the map, whatever `k_bind` and `k_off` are. All molecules together, free and paired, are more unevenly spread than
-the map. A pair moves and turns with its own coefficients times the mobility at its center. Whether two molecules
+**Pairs.** Each molecule of a pair feels the map as it does alone, so a pair is held in crowded places twice as strongly. With a finite
+`k_bind`, the density of pairs at equilibrium goes with the product of the map at the two, nearly ``\rho^2``, and the free molecules stay on the
+map, whatever the rates and the mobility are. All molecules together, free and paired, are then more unevenly spread than the map. With `k_bind = Inf`,
+the default, molecules pair as often as they meet, which is more often where they are fast, while pairs break equally often everywhere. That is not an equilibrium
+(it lacks detailed balance): pairs collect in fast places, and free molecules in slow ones. In one example, with an even density and a mobility that differs by 10, there were 6 times as many
+pairs in the fast half of a box as in the slow half, and 1.3 times as many free molecules in the slow half. So on maps, give a finite `k_bind`. A pair moves and turns with its own coefficients times the mobility at its center. Whether two molecules
 pair depends on the distance between them and not on what the maps are between them, and forming or breaking a bond moves them without
 regard to the map: it should change little over `r_react` and `d_dimer`.
 
@@ -177,7 +180,8 @@ So a map with fine and strong contrasts comes out slow by up to 15%, and one wit
 contrasts of 3 by 3% or less. On a smooth density map, where the steps between pixels stay below a factor of 1.5, it is 2% or less. To see what your own structure needs, run it at half the resolution.
 
 **The time step.** None of this depends on `dt`, which can be as long as the frames allow: a step is cut into moves of the size `resolution`. Only the
-events of pairs are found within a step, along the path of these moves, and they do not depend on `dt` either.
+events of pairs are found within a step, along the path of these moves, and they do not depend on `dt` either. They depend a little on `resolution`: with
+`r_react = 0.01` μm, two molecules met 3 to 4% less often than without a map at a resolution of 0.005 μm, and 4 to 7% less often at 0.02 μm.
 
 Two more things to know:
 

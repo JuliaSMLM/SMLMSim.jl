@@ -370,9 +370,8 @@ function simulate(params::DiffusionSMLMConfig;
     # a new run starts at the equilibrium of the density map
     starting_conditions === nothing && field !== nothing && !isempty(field.density.shares) &&
         (emitters = [_put(e, _random_place(field, params), params.box_size) for e in emitters])
-    # molecules that pair, or are in pairs, move together, on the maps if there are any
-    paired = params.r_react > 0 || any(e -> e.state == :dimer, emitters)
-    maps = field !== nothing && _mapped(field) ? field : nothing
+    # what molecules that pair, or are in pairs, need of it: the maps, if they change anything
+    maps = field !== nothing && (_mapped(field) || field.mobility.most != 1) ? field : nothing
     # what a structure held in an earlier run is free where nothing binds
     (landscape === nothing || landscape.binding === nothing) && any(e -> e.state == :bound, emitters) &&
         (emitters = [e.state == :bound ? restamp(e; state=:monomer) : e for e in emitters])
@@ -390,7 +389,7 @@ function simulate(params::DiffusionSMLMConfig;
     for f in 1:n_frames, j in 0:steps_per_frame-1
         k = (f - 1) * steps_per_frame + j
         j < n_sub && _record_frame!(camera_emitters, emitters, k * params.dt, f)
-        emitters = field !== nothing && !paired ? _step_in(field, emitters, track_D, params) :
+        emitters = field !== nothing && !_paired(params, emitters) ? _step_in(field, emitters, track_D, params) :
                    update_system(emitters, params, params.dt; track_D=isempty(track_D) ? nothing : track_D,
                                  moved_immobile=moved_immobile, split_unfit=split_unfit, field=maps)
     end

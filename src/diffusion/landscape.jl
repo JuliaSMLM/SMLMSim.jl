@@ -69,7 +69,8 @@ A diffusion coefficient that depends on the place: part of a [`Landscape`](@ref)
 # Which diffusion
 The density `c` follows `∂c/∂t = ∇·(D ∇c)`: at equilibrium it is the same everywhere, and molecules drift by `∇D` toward faster
 places on average (the isothermal, or anti-Itô, convention, which holds for a membrane without forces on the molecules). A slow place does not gather
-molecules; for that use [`DensityMap`](@ref) or [`LineBinding`](@ref). Molecules neither enter nor leave a place with the value 0; for walls, use
+molecules; for that use [`DensityMap`](@ref) or [`LineBinding`](@ref). Molecules neither enter nor leave a place with the value 0, and a run
+whose molecules pair refuses such a map; for walls, use
 `LineBarriers` with `permeability = 0`, which hold at corners too.
 
 # Example
@@ -111,7 +112,8 @@ the Smoluchowski equation for molecules in the potential `-kT ln ρ`. At equilib
 
 - A new run starts its molecules at random places drawn from the map, so at equilibrium. `starting_conditions` keep their places
 - Where the map is 0 no molecule enters. One that is put there diffuses until it leaves
-- The two molecules of a pair each feel the map, so the density of pairs at equilibrium goes with the product of its values at the two
+- The two molecules of a pair each feel the map. With a finite `k_bind`, the density of pairs at equilibrium goes with the product of its
+  values at the two, and free molecules keep to the map; with `k_bind = Inf` neither holds exactly (see the manual)
 - Molecules bound by [`LineBinding`](@ref) come on top of the free ones, which are those that keep to the map
 
 # Example
@@ -200,7 +202,7 @@ A run in 2D. With barriers or binding, molecules must not pair (`r_react = 0`); 
 - A straight barrier is crossed at the rate its permeability gives, whatever `dt` is, also where the mobility changes exactly at it.
   Where it changes beside it, closer than about twice the `resolution`, the rate is off (see the manual).
 - Neither barriers nor the mobility gather or drive away molecules: the density of free molecules at equilibrium is that of the
-  `DensityMap`, and without one the same everywhere.
+  `DensityMap`, and without one the same everywhere. Where molecules pair, this needs a finite `k_bind`.
 - What has no effect changes nothing: with no segments, `permeability = Inf`, a mobility of ones, a density with one value or
   `k_on = 0`, a run is the same, number for number, as one without a landscape.
 
@@ -453,8 +455,8 @@ end
 # lets the chance exceed that of a free move toward a higher density; a jump of the density by more than 2 is still too much for it, and is
 # passed a little late.
 #
-# For the chance to pass a barrier, a move that goes on into another w counts as one with g = a b log(b/a) / (b - a), a and b the two w,
-# which is the mean of that harmonic mean over all moves across. Where the density jumps at the barrier, the flow is κ times that from the
+# For the chance to pass a barrier, a move that goes on into another w counts as one with g, the mean of that smallest of the three over all
+# moves across (`_between`). Where the density jumps at the barrier, the flow is κ times that from the
 # side of the lower density
 function _move_among(field::LandscapeField, x0, d, D::Float64, τ::Float64, params)
     f, s = field.barriers, _len(d)
@@ -471,9 +473,9 @@ function _move_among(field::LandscapeField, x0, d, D::Float64, τ::Float64, para
         normal, across = (-b.u[2], b.u[1]), _cross(b.u, dir)
         x, left, last = x .+ t .* dir, left - t, k
         y, z = x .+ 1e-6 .* normal, x .- 1e-6 .* normal
-        g = _between(_ease(field, y, params), _ease(field, z, params))
-        κ = b.κ * (field.headroom * min(_share(field.density, y, params), _share(field.density, z, params)))
-        rand() < _pass_chance(g > 0 ? κ / g : 0.0, D, τ, s * abs(across)) || (dir = dir .- (2 * across) .* normal)
+        cap = field.headroom * min(_share(field.density, y, params), _share(field.density, z, params))
+        g = _between(_ease(field, y, params), _ease(field, z, params), cap)
+        rand() < _pass_chance(g > 0 ? b.κ * cap / g : 0.0, D, τ, s * abs(across)) || (dir = dir .- (2 * across) .* normal)
     end
     return x0       # caught in a corner too narrow to follow
 end
@@ -499,7 +501,13 @@ function _slowness(f::LandscapeField, x, dir, t, params)
     end
     return t / 8 * total
 end
+# The harmonic mean of a and b in any proportions, but at most `cap`, averaged over all proportions
 _between(a, b) = a == b ? a : a == 0 || b == 0 ? 0.0 : a * b * log1p((b - a) / a) / (b - a)
+function _between(a, b, cap)
+    cap >= max(a, b) && return _between(a, b)
+    a, b = minmax(a, b)
+    return a == 0 ? 0.0 : cap <= a ? cap : (1 - cap / b + log(cap / a)) / (1 / a - 1 / b)
+end
 
 # The first barrier on the way from x along `dir` for the length `left`, but for the one just met: `(t, k)`, k = 0 for none. Ends count
 # as on the barrier with a margin of 1e-9 μm, so that nothing slips through where two of them join. Barriers that lie on each other
@@ -578,14 +586,16 @@ function _step_in(f::LandscapeField, e::AbstractDiffusingEmitter, D::Float64, pa
     return restamp(_put(e, x, params.box_size); timestamp=e.timestamp + params.dt, state=bound ? :bound : :monomer)
 end
 
-# Molecules that pair, on the maps: `step.jl` takes the paths of the free ones and the moves of the pairs from here
+# Molecules that pair, on the maps: `step.jl` takes the paths of the free ones and the moves of the pairs from here. A mobility with one value,
+# which is only another diffusion coefficient, takes one move
+_moves(f::LandscapeField, D::Float64, headroom::Float64, t::Float64, dt::Float64) = _mapped(f) ? ceil(Int, t / _move_time(f, D, headroom, dt)) : 1
 
 # The path of a free molecule from x at the time t0 of a step of length dt to its end, not put into the box: `(known, q, D_path)`, where
 # it is after each of its moves but the last, with the times, where it ends, and the largest coefficient it met. D is the largest on the map
 function _trail(f::LandscapeField, x::NTuple{2,Float64}, D::Float64, params, t0::Float64, dt::Float64)
     known = Tuple{Float64,NTuple{2,Float64}}[]
     D > 0 || return known, x, 0.0
-    n = ceil(Int, (dt - t0) / _move_time(f, D * f.headroom, f.headroom, dt))
+    n = _moves(f, D * f.headroom, f.headroom, dt - t0, dt)
     τ, share = (dt - t0) / n, _share(f.mobility, x, params)
     σ = sqrt(2 * (D * f.headroom * τ))
     for k in 1:n
@@ -603,7 +613,7 @@ function _roam_pair(f::LandscapeField, e1::E, e2::E, D_pair::Float64, D_rot::Flo
     headroom = min(2.0, f.headroom^2)
     most, r = headroom * f.mobility.most, params.d_dimer / 2
     D_pair * most + D_rot * most > 0 || return e1, e2
-    n = ceil(Int, t / _move_time(f, (D_pair + r^2 * D_rot) * most, headroom, dt))
+    n = _moves(f, (D_pair + r^2 * D_rot) * most, headroom, t, dt)
     crowd(x1, x2) = _share(f.density, x1, params) * _share(f.density, x2, params)
     for _ in 1:n
         p1, L = _pos(e1), _period(params)
@@ -624,14 +634,21 @@ function _roam_pair(f::LandscapeField, e1::E, e2::E, D_pair::Float64, D_rot::Flo
     return e1, e2
 end
 
+# Whether molecules can pair in a run, or are in pairs
+_paired(params, emitters) = params.r_react > 0 || any(e -> e.state == :dimer, emitters)
+
 # What a run with a landscape must be
 function _check_landscape(l::Landscape, params, emitters)
+    paired = _paired(params, emitters)
     params.ndims == 2 || throw(ArgumentError("a landscape needs a run in 2D (ndims = 2)"))
     if l.barriers !== nothing || l.binding !== nothing
         params.r_react == 0 || throw(ArgumentError("a landscape with barriers or binding needs molecules that do not pair: set r_react = 0"))
-        any(e -> e.state == :dimer, emitters) &&
+        paired &&
             throw(ArgumentError("a landscape with barriers or binding needs molecules that are not in pairs"))
     end
+    # a bond that forms or breaks would put molecules into places they cannot leave
+    paired && l.mobility !== nothing && any(iszero, l.mobility.values) &&
+        throw(ArgumentError("molecules that pair need a mobility map above 0 everywhere; to keep them out of a place, give it a density of 0"))
     all(e -> e isa DiffusingEmitter2D{Float64}, emitters) || throw(ArgumentError("a landscape needs 2D molecules with Float64 coordinates"))
     return nothing
 end
