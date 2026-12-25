@@ -72,7 +72,7 @@ Parameters for static SMLM simulation with fixed molecular patterns.
 Base.@kwdef mutable struct StaticSMLMConfig <: SMLMSimParams
     density::Float64 = 1.0          # density in particles per square micron
     σ_psf::Float64 = 0.13           # PSF width in microns
-    minphotons::Int = 50            # minimum photons for detection
+    minphotons::Int = 50            # photons needed to localize, before the camera
     ndatasets::Int = 10             # number of datasets to simulate
     nframes::Int = 1000             # number of frames per dataset
     framerate::Float64 = 50.0       # frames per second
@@ -582,7 +582,10 @@ overflow throws once the molecule's blinking is simulated.
 
 #### apply_noise
 
-Add localization uncertainty to emitter positions based on photon counts.
+Add localization uncertainty to emitter positions based on photon counts. The error on each axis is the PSF width over
+`sqrt(N)`, with `N` the photoelectrons detected: the photons times the quantum efficiency of an `SCMOSCamera` (for a map
+of it, its mean over the molecule's image), and all photons with an `IdealCamera`. `minphotons` and `emitter.photons` count photons
+before the camera.
 
 ```julia
 # Example usage of apply_noise
@@ -662,9 +665,10 @@ images, info = gen_images(
     threaded=true,                 # Enable multithreading
     bg=0.0,                        # Background signal level (photons per pixel)
     poisson_noise=false,           # Apply Poisson noise only (simple shot noise)
-    camera_noise=false             # Apply full camera noise model (requires SCMOSCamera)
+    camera_noise=false,            # Apply full camera noise model (requires SCMOSCamera)
                                    # - For SCMOSCamera: QE, Poisson, read noise, gain, offset
                                    # - For IdealCamera: ignored (use poisson_noise instead)
+    line_noise=nothing             # Noise shared by each camera line, a LineNoise (requires camera_noise=true)
 )
 
 # Access image metadata
@@ -688,6 +692,14 @@ camera_scmos = SCMOSCamera(128, 128, 0.1, 1.6)
 smld = BasicSMLD(emitters, camera_scmos, n_frames, n_datasets)
 images_scmos, info = gen_images(smld, psf, bg=10.0, camera_noise=true)
 # Applies: QE → Poisson → read noise → gain → offset
+
+# Example: the same with an offset shared by each line of pixels, new in every frame
+noise = LineNoise(sd=0.5,            # e⁻, standard deviation of the offset at one pixel
+                  corr_length=100.0, # pixels along the line; covariance sd^2 * exp(-d / corr_length) (default Inf)
+                  neighbor=0.2,      # correlation between lines next to each other, -0.5 to 0.5 (default 0)
+                  dims=2)            # lines along x, the rows (default); 1: along y
+images_lines, info = gen_images(smld, psf, bg=10.0, camera_noise=true, line_noise=noise)
+one_image = scmos_noise(fill(10.0, 128, 128), camera_scmos; line_noise=noise)   # photons in, ADU out
 
 # Example: IdealCamera with Poisson noise only
 camera_ideal = IdealCamera(128, 128, 0.1)
@@ -748,9 +760,15 @@ bound = filter(e -> e.state == :bound, smld.emitters)               # the others
 #### Diffusion Analysis
 
 `analyze_dimer_fraction` is the exposure-averaged fraction of molecules bound in each frame,
-in [0, 1]. It counts the fraction of bound records for each (frame, track_id), then averages
-over tracks. It needs only `frame`, `track_id`, and `state` and is independent of record order.
-Through 0.7.3 it counted sub-step records divided by two, so its value depended on the number
+in [0, 1]. It counts the fraction of bound records for each molecule and frame, then averages
+over molecules. It needs only `frame`, `track_id`, and `state` and is independent of record order.
+The dimer analysis tells molecules apart by `dataset` and `track_id`, so runs joined with
+`merge_smld(...; adjust_datasets=true)` (SMLMData) are analyzed together. Join the parts of one continued run with
+`merge_smld(...; adjust_frames=true, adjust_datasets=true)`: the fraction and `track_state_changes` are then those of the
+run in one piece, and the lifetime and `frame_dimer_truth` lack only what happened between two parts. Joins that put a
+molecule at two places at one time, or whose times start again where times are used, throw. `track_state_changes` takes
+independent runs one at a time.
+Through 0.7.3 `analyze_dimer_fraction` counted sub-step records divided by two, so its value depended on the number
 of sub-steps and could exceed 1; with one record per molecule it returned half the bound fraction.
 
 `analyze_dimer_lifetime` returns the censored maximum-likelihood mean lifetime in seconds:
@@ -793,7 +811,7 @@ frames, fractions = analyze_dimer_fraction(smld)
 # Analyze average dimer lifetime
 lifetime = analyze_dimer_lifetime(smld)
 
-# Per-frame dimer ground truth: rows of (frame, track_id, partner_id, bound_fraction, t_form, t_break, mixed)
+# Per-frame dimer ground truth: rows of (frame, track_id, partner_id, bound_fraction, t_form, t_break, mixed, dataset)
 truth = frame_dimer_truth(smld)
 
 # Continue a run from its exact end state (each molecule keeps its D, class and rate)

@@ -60,8 +60,14 @@ Make images from `info.smld_model`, not from the first output, `smld_noisy`. `sm
 positions carry a new error in every frame, so a molecule that stands still would jump about in the images, and a fit
 of them would look less precise than it is. `gen_images` warns when it is given such data. `info.smld_model` also holds
 the frames in which a molecule gives less than `minphotons` photons. They are too dim to be localized, and a camera
-still sees their light. Through 0.7.3 they were missing from it. The true positions of the localizations alone are
-`filter(e -> e.photons >= params.minphotons * (1 - 1e-9), info.smld_model.emitters)`.
+still sees their light. Through 0.7.3 they were missing from it. The true position of each localization is in the record of
+the same molecule in the same frame:
+
+```julia
+key(e) = (e.dataset, e.frame, e.track_id)
+record = Dict(key(e) => e for e in info.smld_model.emitters)
+truth = [record[key(e)] for e in smld_noisy.emitters]
+```
 
 ### Light from beyond the Camera
 
@@ -79,7 +85,8 @@ images, img_info = gen_images(info.smld_model, psf; camera=camera)
 
 `img_info.n_photons_total` counts the light of every molecule in the frames, that which misses the camera included.
 
-The localizations and `info.smld_model` then hold molecules that are not in the image. Drop them before counting what an
+The localizations have the error of the run's camera, not of the image's: for an image on an sCMOS camera, simulate on a larger
+`SCMOSCamera` of the same `qe`. They and `info.smld_model` then hold molecules that are not in the image. Drop them before counting what an
 analysis of the image missed:
 
 ```julia
@@ -128,7 +135,8 @@ images, img_info = gen_images(info.smld_model, psf;
     threaded=true,                 # Enable multithreading for faster computation
     bg=0.0,                        # Background signal level (photons per pixel)
     poisson_noise=false,           # Apply Poisson noise only (simple shot noise)
-    camera_noise=false             # Apply full camera noise model (requires SCMOSCamera)
+    camera_noise=false,            # Apply full camera noise model (requires SCMOSCamera)
+    line_noise=nothing             # Noise shared by each camera line, a LineNoise (requires camera_noise=true)
 )
 ```
 
@@ -282,6 +290,32 @@ This creates realistic spatial artifacts visible in the images, including:
 - **Gain non-uniformity**: Affects signal scaling
 
 For demonstration of extreme artifacts, see `dev/scmos_quick_demo.jl` in the repository.
+
+#### Noise Shared by a Line of Pixels
+
+Some cameras add to each line of pixels an offset that all its pixels share and that is new in every frame. It is
+hard to see in single pixels, but it does not average out over the image of a molecule the way independent noise
+does. `LineNoise` adds it to the sCMOS model. It is off unless you give it:
+
+```julia
+noise = LineNoise(
+    sd=0.5,              # standard deviation of the offset at one pixel, in electrons
+    corr_length=100.0,   # pixels along the line over which its covariance falls to 1/e (default Inf: constant)
+    neighbor=0.2,        # correlation between lines next to each other (default 0)
+    dims=2               # lines run along x, the rows of the image (default); 1: along y
+)
+images, img_info = gen_images(smld, psf, bg=10.0, camera_noise=true, line_noise=noise)
+```
+
+The offset is Gaussian. Two pixels ``d`` apart on one line have the covariance ``\mathrm{sd}^2 e^{-d/L}``, with ``L`` the
+`corr_length`; on lines next to each other it is `neighbor` times that, and on lines further apart zero. The numbers
+above are only an example: measure your camera's in dark frames, as the help of [`LineNoise`](@ref) describes.
+
+How much it matters: take a molecule whose image is a Gaussian of width ``\sigma`` pixels, in the dark, where a pixel has read
+noise ``r`` of its own, and fit its photon count alone, with the position known and no background. With a long `corr_length`
+and `neighbor=0`, the variance of the count is ``1 + 2\sqrt{\pi}\,\sigma\,\mathrm{sd}^2 / r^2`` times what the read noise alone gives.
+For ``\sigma = 1.5`` pixels, ``r = 1`` and ``\mathrm{sd} = 0.5`` electrons that is 2.3, though the variance of a single pixel grows by
+only 25%. A fit that also finds the background takes up part of the offset, so there the factor is smaller.
 
 ### PSF Support Region
 

@@ -27,7 +27,7 @@ params = StaticSMLMConfig()
 params = StaticSMLMConfig(
     density=2.0,                # 2 patterns per μm²
     σ_psf=0.15,           # 150nm PSF width
-    minphotons=100,       # Minimum photons for detection
+    minphotons=100,       # Photons a localization needs
     ndatasets=5,          # Number of independent datasets
     nframes=2000,         # Frames per dataset
     framerate=100.0,      # Frames per second
@@ -40,7 +40,7 @@ params = StaticSMLMConfig(
 
 - **`density`**: Number of patterns per square micron
 - **`σ_psf`**: Point spread function width in microns (impacts localization precision)
-- **`minphotons`**: Photons a molecule must give in a frame to be localized there. It applies to the localizations
+- **`minphotons`**: Photons a molecule must give in a frame to be localized there, before the camera's quantum efficiency. It applies to the localizations
   (`smld_noisy`); `info.smld_model`, from which images are made, holds the dimmer frames too
 - **`nframes`**: Number of frames in the simulation
 - **`framerate`**: Frame rate in frames per second

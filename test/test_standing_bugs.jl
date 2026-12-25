@@ -736,3 +736,87 @@ end
     @test eltype(images) == Float32 && size(images) == (8, 8, 1)
     @test all(isfinite, images) && sum(images) > 64 * 99
 end
+
+@testset "dimer analysis of several datasets keeps their molecules apart" begin
+    Random.seed!(7409)
+    params = DiffusionSMLMConfig(density=1.0, box_size=4.0, r_react=0.03, k_off=1.0, dt=0.02, t_max=10.0,
+                                 camera_framerate=10.0, camera_exposure=0.1)
+    a, b = simulate(params)[1], simulate(params)[1]
+    changes = SMLMSim.InteractionDiffusion.track_state_changes
+    in_dataset(e, d) = DiffusingEmitter2D{Float64}(e.x, e.y, e.photons, e.timestamp, e.frame, d, e.track_id, e.state, e.partner_id)
+    both = BasicSMLD([a.emitters; in_dataset.(b.emitters, 2)], a.camera, a.n_frames, 2, copy(a.metadata))
+
+    # each molecule numbered anew in the second dataset, beside the same molecules under other numbers
+    apart = [DiffusingEmitter2D{Float64}(e.x, e.y, e.photons, e.timestamp, e.frame, 1, e.track_id + 1000, e.state,
+                                         e.partner_id === nothing ? nothing : e.partner_id + 1000) for e in b.emitters]
+    one_run = BasicSMLD([a.emitters; apart], a.camera, a.n_frames, 1, copy(a.metadata))
+    @test analyze_dimer_lifetime(both) == analyze_dimer_lifetime(one_run)
+    @test 0.3 < analyze_dimer_lifetime(both) < 10       # it was a hundred times too short
+    @test analyze_dimer_fraction(both)[2] ≈ analyze_dimer_fraction(one_run)[2]
+    rows = frame_dimer_truth(both)
+    @test isequal(filter(r -> r.dataset == 1, rows), frame_dimer_truth(a))
+    @test isequal(filter(r -> r.dataset == 2, rows), [(; r..., dataset=2) for r in frame_dimer_truth(b)])
+    @test issorted(rows; by=r -> (r.frame, r.dataset, r.track_id))
+    @test_throws "one dataset at a time" changes(both)
+    # also where the records left of the shared molecule are in different frames, but the datasets overlap
+    left = filter(e -> e.track_id == 1 ? (e.dataset == 1 ? e.frame <= 40 : e.frame > 60) : e.track_id == 2 && e.dataset == 2, both.emitters)
+    @test_throws "one dataset at a time" changes(BasicSMLD(left, a.camera, a.n_frames, 2, copy(a.metadata)))
+    second = BasicSMLD(filter(e -> e.dataset == 2, both.emitters), a.camera, a.n_frames, 2, copy(b.metadata))
+    @test changes(second) == changes(b)
+
+    # joined without a dataset number of their own, a molecule is at two places at one time
+    merge_smld = SMLMSim.SMLMData.merge_smld
+    for analysis in (analyze_dimer_lifetime, analyze_dimer_fraction, frame_dimer_truth)
+        @test_throws r"at two places.*adjust_datasets=true" analysis(SMLMSim.SMLMData.cat_smld(a, b))
+    end
+    @test_throws r"at two places.*each run on its own; the parts of one continued run" changes(SMLMSim.SMLMData.cat_smld(a, b))
+    # joined one after the other, times start again at 0: only what uses times throws
+    in_turn = merge_smld(a, b; adjust_frames=true)
+    @test analyze_dimer_fraction(in_turn)[2] == [analyze_dimer_fraction(a)[2]; analyze_dimer_fraction(b)[2]]
+    for analysis in (analyze_dimer_lifetime, frame_dimer_truth)
+        @test_throws r"does not go on.*adjust_datasets=true" analysis(in_turn)
+    end
+    # as the message says
+    @test analyze_dimer_lifetime(merge_smld(a, b; adjust_datasets=true)) == analyze_dimer_lifetime(both)
+
+    # one run in two parts, joined one after the other, is as the run in one piece
+    half = DiffusionSMLMConfig(density=1.0, box_size=4.0, r_react=0.03, k_off=1.0, dt=0.02, t_max=5.0,
+                               camera_framerate=10.0, camera_exposure=0.1)
+    Random.seed!(7410)
+    whole = simulate(params)[1]
+    Random.seed!(7410)
+    first_part, info = simulate(half)
+    second_part = simulate(half; starting_conditions=info.end_state)[1]
+    in_turn = merge_smld(first_part, second_part; adjust_frames=true)
+    @test 0 < last(analyze_dimer_fraction(whole)[2])
+    @test analyze_dimer_fraction(in_turn) == analyze_dimer_fraction(whole)
+    @test changes(in_turn) == changes(whole)
+    @test_throws r"parts of a continued run.*adjust_datasets=true" analyze_dimer_lifetime(in_turn)
+    # with a dataset for each part as well, every analysis takes it
+    parts = merge_smld(first_part, second_part; adjust_frames=true, adjust_datasets=true)
+    @test analyze_dimer_fraction(parts) == analyze_dimer_fraction(whole)
+    @test changes(parts) == changes(whole)
+    bound(rows) = [(r.frame, r.track_id, r.partner_id, r.bound_fraction) for r in rows]
+    @test bound(frame_dimer_truth(parts)) == bound(frame_dimer_truth(whole))
+    # a pair bound across the cut loses the time between the last record of one part and the first of the next
+    @test analyze_dimer_lifetime(parts) ≈ analyze_dimer_lifetime(whole) rtol = 0.02
+    @test analyze_dimer_lifetime(merge_smld(first_part, second_part; adjust_datasets=true)) == analyze_dimer_lifetime(parts)
+
+    # parts of one frame with one record each: every time is 0
+    single = DiffusionSMLMConfig(density=1.0, box_size=4.0, r_react=0.03, k_off=1.0, dt=0.1, t_max=0.1,
+                                 camera_framerate=10.0, camera_exposure=0.1)
+    one_frame, info = simulate(single)
+    next_frame = simulate(single; starting_conditions=info.end_state)[1]
+    for analysis in (analyze_dimer_lifetime, frame_dimer_truth)
+        @test_throws "does not go on" analysis(merge_smld(one_frame, next_frame; adjust_frames=true))
+    end
+
+    # a merge keeps the settings and diffusion coefficients of the first run only, also when that run has no mixture
+    mixture = DiffusionSMLMConfig(density=1.0, box_size=4.0, r_react=0.03, k_off=1.0, dt=0.02, t_max=10.0,
+                                  camera_framerate=10.0, camera_exposure=0.1, monomer_mobility=[(0.5, 0.0), (0.5, 0.2)])
+    c = simulate(mixture)[1]
+    for runs in ((c, simulate(mixture)[1]), (a, c))
+        @test_logs (:warn, r"mixed") match_mode=:any frame_dimer_truth(merge_smld(runs...; adjust_datasets=true))
+    end
+    @test_logs frame_dimer_truth(c)
+end

@@ -90,7 +90,7 @@ using .InteractionDiffusion: DiffusionSMLMConfig, get_dimers, frame_dimer_truth,
 using .StaticSMLM: StaticSMLMConfig, apply_noise
 
 # Import from CameraImages
-using .CameraImages: gen_images, gen_image, gen_spectral_images, poisson_noise, poisson_noise!, scmos_noise, scmos_noise!
+using .CameraImages: gen_images, gen_image, gen_spectral_images, poisson_noise, poisson_noise!, scmos_noise, scmos_noise!, LineNoise
 
 # Add this line to import the simulate methods
 using .InteractionDiffusion: simulate
@@ -209,6 +209,7 @@ export
     poisson_noise!,
     scmos_noise,
     scmos_noise!,
+    LineNoise,
 
 # Info types
     SimInfo,
