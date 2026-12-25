@@ -122,7 +122,7 @@ fluor = GenericFluor(10000.0, [-10.0 10.0; 1e-2 -1e-2]) # γ=1e4, k_off=10, k_on
 
 ### Localization Uncertainty
 
-Realistic noise based on PSF width (`σ_psf`) and photon counts is added in static simulations.
+Realistic noise based on PSF width (`σ_psf`) and the photons the camera detects is added in static simulations.
 
 ### Image Generation
 
