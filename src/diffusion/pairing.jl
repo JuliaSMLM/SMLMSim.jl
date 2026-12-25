@@ -47,7 +47,7 @@ function _len(v)
 end
 
 # A Brownian path pinned at both ends, with the variance v on each axis, strays farther than STRAY * sqrt(v) from the line
-# between them with a chance below 1e-6: exp(-2 STRAY^2)
+# between them in a given direction, here toward another molecule, with a chance below 1e-6: exp(-2 STRAY^2)
 const STRAY = sqrt(7)
 
 # A stretch of a path sees the sphere as a flat wall when its spread on each axis is at most this share of the radius

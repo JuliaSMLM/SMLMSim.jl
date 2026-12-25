@@ -68,7 +68,7 @@ Parameters for static SMLM simulation with fixed molecular patterns.
 Base.@kwdef mutable struct StaticSMLMConfig <: SMLMSimParams
     density::Float64 = 1.0          # density in particles per square micron
     σ_psf::Float64 = 0.13           # PSF width in microns
-    minphotons::Int = 50            # minimum photons for detection
+    minphotons::Int = 50            # photons needed to localize, before the camera
     ndatasets::Int = 10             # number of datasets to simulate
     nframes::Int = 1000             # number of frames per dataset
     framerate::Float64 = 50.0       # frames per second
@@ -578,7 +578,10 @@ overflow throws once the molecule's blinking is simulated.
 
 #### apply_noise
 
-Add localization uncertainty to emitter positions based on photon counts.
+Add localization uncertainty to emitter positions based on photon counts. The error on each axis is the PSF width over
+`sqrt(N)`, with `N` the photoelectrons detected: the photons times the quantum efficiency of an `SCMOSCamera` (for a map
+of it, its mean over the molecule's image), and all photons with an `IdealCamera`. `minphotons` and `emitter.photons` count photons
+before the camera.
 
 ```julia
 # Example usage of apply_noise
