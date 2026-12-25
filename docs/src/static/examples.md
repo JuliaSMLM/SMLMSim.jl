@@ -172,7 +172,9 @@ ax2 = Axis(fig[1, 2],
     title="Emitter Positions - Frame 20",
     xlabel="x (μm)",
     ylabel="y (μm)",
-    aspect=DataAspect()
+    aspect=DataAspect(),
+    limits=(0, 12.8, 0, 12.8),  # the camera, as in the image
+    yreversed=true
 )
 
 # Extract emitters in frame 20

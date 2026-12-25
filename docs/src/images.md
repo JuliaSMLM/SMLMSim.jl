@@ -230,13 +230,11 @@ SMLMSim supports.
 ```julia
 # IdealCamera: Use with poisson_noise for simple shot noise
 camera_ideal = IdealCamera(128, 128, 0.1)
-smld = BasicSMLD(emitters, camera_ideal, n_frames, n_datasets)
-images_ideal, img_info_ideal = gen_images(smld, psf, bg=10.0, poisson_noise=true)
+images_ideal, img_info_ideal = gen_images(info.smld_model, psf; camera=camera_ideal, bg=10.0, poisson_noise=true)
 
 # SCMOSCamera: Use with camera_noise for realistic noise
 camera_scmos = SCMOSCamera(128, 128, 0.1, 1.6)
-smld = BasicSMLD(emitters, camera_scmos, n_frames, n_datasets)
-images_scmos, img_info_scmos = gen_images(smld, psf, bg=10.0, camera_noise=true)
+images_scmos, img_info_scmos = gen_images(info.smld_model, psf; camera=camera_scmos, bg=10.0, camera_noise=true)
 ```
 
 !!! warning "Camera Type Compatibility"
@@ -280,8 +278,8 @@ camera_scmos = SCMOSCamera(
 )
 
 # Generate images with realistic spatial artifacts (offset gradient, readnoise stripes, etc.),
-# on this camera and not the one that smld was simulated with
-images, img_info = gen_images(smld, psf; camera=camera_scmos, bg=10.0, camera_noise=true)
+# on this camera and not the one of the simulation
+images, img_info = gen_images(info.smld_model, psf; camera=camera_scmos, bg=10.0, camera_noise=true)
 ```
 
 This creates realistic spatial artifacts visible in the images, including:
@@ -307,7 +305,7 @@ noise = LineNoise(
     neighbor=0.2,        # correlation between lines next to each other (default 0)
     dims=2               # lines run along x, the rows of the image (default); 1: along y
 )
-images, img_info = gen_images(smld, psf, bg=10.0, camera_noise=true, line_noise=noise)
+images, img_info = gen_images(info.smld_model, psf; camera=camera_scmos, bg=10.0, camera_noise=true, line_noise=noise)
 ```
 
 The offset is Gaussian. Two pixels ``d`` apart on one line have the covariance ``\mathrm{sd}^2 e^{-d/L}``, with ``L`` the

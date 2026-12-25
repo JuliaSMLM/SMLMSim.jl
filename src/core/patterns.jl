@@ -44,7 +44,8 @@ nmer = Nmer2D()
 nmer = Nmer2D(; n=6, d=0.2)
 ```
 
-Setting `n` or `d` places the molecules on the circle again. Through 0.7.4 they stayed where they were.
+Setting `n` or `d` places the molecules on the circle again, unless you have changed their coordinates or rotated them.
+Through 0.7.4 they always stayed where they were.
 """
 mutable struct Nmer2D <: Pattern2D
     n::Int
@@ -99,7 +100,8 @@ nmer = Nmer3D()
 nmer = Nmer3D(; n=6, d=0.2)
 ```
 
-Setting `n` or `d` places the molecules on the circle again. Through 0.7.4 they stayed where they were.
+Setting `n` or `d` places the molecules on the circle again, unless you have changed their coordinates or rotated them.
+Through 0.7.4 they always stayed where they were.
 """
 mutable struct Nmer3D <: Pattern3D
     n::Int
@@ -335,7 +337,8 @@ ruler = Nanoruler2D(; spacing=0.02)
 ruler = Nanoruler2D(; n=5, spacing=0.05)
 ```
 
-Setting `n` or `spacing` places the marks again. Through 0.7.4 they stayed where they were.
+Setting `n` or `spacing` places the marks again, unless you have changed their coordinates or rotated them.
+Through 0.7.4 they always stayed where they were.
 """
 mutable struct Nanoruler2D <: Pattern2D
     n::Int
@@ -397,7 +400,8 @@ ruler = Nanoruler3D(; spacing=0.02)
 ruler = Nanoruler3D(; n=5, spacing=0.05)
 ```
 
-Setting `n` or `spacing` places the marks again. Through 0.7.4 they stayed where they were.
+Setting `n` or `spacing` places the marks again, unless you have changed their coordinates or rotated them.
+Through 0.7.4 they always stayed where they were.
 """
 mutable struct Nanoruler3D <: Pattern3D
     n::Int
@@ -439,20 +443,22 @@ end
 Sites of the Deterministic Patterns
 ==========================================================================#
 
-# The sites follow from `n` and the diameter or the spacing, and are placed again when one of these is set
-_place_sites!(p::Union{Nmer2D,Nmer3D}) =
-    _set_sites!(p, [p.d / 2 * cos(2 * pi / p.n * (k - 1)) for k in 1:p.n], [p.d / 2 * sin(2 * pi / p.n * (k - 1)) for k in 1:p.n])
-_place_sites!(p::Union{Nanoruler2D,Nanoruler3D}) = _set_sites!(p, [(k - (p.n + 1) / 2) * p.spacing for k in 1:p.n], zeros(p.n))
-function _set_sites!(p, x, y)
-    p.x, p.y = x, y
-    p isa Pattern3D && (p.z = zeros(p.n))
+# Where a pattern puts its sites: on the circle, or along the ruler
+_own_sites(p::Union{Nmer2D,Nmer3D}) =
+    ([p.d / 2 * cos(2 * pi / p.n * (k - 1)) for k in 1:p.n], [p.d / 2 * sin(2 * pi / p.n * (k - 1)) for k in 1:p.n], zeros(p.n))
+_own_sites(p::Union{Nanoruler2D,Nanoruler3D}) = ([(k - (p.n + 1) / 2) * p.spacing for k in 1:p.n], zeros(p.n), zeros(p.n))
+
+function _place_sites!(p)
+    p.x, p.y, z = _own_sites(p)
+    p isa Pattern3D && (p.z = z)
     return p
 end
 
-# (a new `n` that the coordinates already have was set after them, by someone who places the sites by hand: they stay)
+# A new `n`, diameter or spacing moves the sites, unless someone has placed or rotated them: those stay
 function Base.setproperty!(p::Union{Nmer2D,Nmer3D,Nanoruler2D,Nanoruler3D}, name::Symbol, value)
+    moves = name in (:n, :d, :spacing) && (p.x, p.y, p isa Pattern3D ? p.z : zeros(p.n)) == _own_sites(p)
     v = setfield!(p, name, convert(fieldtype(typeof(p), name), value))
-    (name in (:d, :spacing) || name === :n && length(p.x) != p.n) && _place_sites!(p)
+    moves && _place_sites!(p)
     return v
 end
 

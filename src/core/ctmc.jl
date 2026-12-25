@@ -38,7 +38,7 @@ mutable struct CTMC{T<:AbstractFloat,U<:Int}
 end
 
 # The transitions up to the end of the simulation; the arrays hold one more, past it. Internal.
-_n_transitions(ctmc::CTMC) = searchsortedlast(ctmc.transition_times, ctmc.simulation_time) - 1
+_n_transitions(ctmc::CTMC) = max(searchsortedlast(ctmc.transition_times, ctmc.simulation_time), 1) - 1
 
 function Base.show(io::IO, ctmc::CTMC)
     num_transitions = _n_transitions(ctmc)
@@ -110,10 +110,13 @@ function CTMC(q::AbstractMatrix{<:Real}, simulation_time::Real, state1::Integer)
                  Int(state1))
 end
 
-# Refuse a rate matrix with a rate between two states that is negative, but for rounding, or NaN. Internal.
+# Refuse a rate matrix with a rate between two states that is negative or NaN. A rate that is 0 but for rounding, as one left over
+# from a difference or from the logarithm of a matrix, passes: its error grows with the rates and with their number type. Internal.
 function _check_rates(q::AbstractMatrix{<:Real})
+    fastest = maximum(x -> isnan(x) ? zero(x) : abs(x), q; init=0.0)
+    rounding(x) = x isa AbstractFloat ? sqrt(eps(typeof(x))) * fastest : 0
     for (i, row) in enumerate(eachrow(q)), (j, rate) in enumerate(row)
-        (i == j ? !isnan(rate) : rate >= -1e-10) ||
+        (i == j ? !isnan(rate) : rate >= -rounding(rate)) ||
             throw(ArgumentError("the rate from state $i to state $j is $rate; a rate must not be negative or NaN"))
     end
     return nothing

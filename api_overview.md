@@ -173,8 +173,8 @@ struct SimInfo <: AbstractSMLMInfo
     smld_true::Any                  # Ground truth positions (static only)
     smld_model::Any                 # After kinetic model (static only)
     n_patterns::Int                 # Number of spatial patterns
-    n_emitters::Int                 # Total emitters simulated
-    n_localizations::Int            # Total localizations generated
+    n_emitters::Int                 # Number of molecules simulated
+    n_localizations::Int            # Records in the first output; a diffusion run has one for each molecule, frame and recorded step
     n_frames::Int                   # Number of frames
     end_state::Any                  # Diffusion only: the DiffusionState to continue the run
 end

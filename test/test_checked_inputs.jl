@@ -29,6 +29,9 @@ using SMLMSim, MicroscopePSFs, Random, Statistics, Test
         end
         @test_throws ArgumentError kinetic_model(one, fluor, 10, NaN)
         @test_throws "γ = NaN" kinetic_model(one, GenericFluor(photons=NaN), 10, 10.0; state1=1)
+        # endless light, for localizations without error, is not NaN
+        bright, _ = simulate(StaticSMLMConfig(nframes=10, ndatasets=1); starting_conditions=one, molecule=GenericFluor(photons=Inf), state1=1)
+        @test !isempty(bright.emitters) && all(e -> (e.x, e.y, e.σ_x) == (0.8, 0.8, 0.0), bright.emitters)
         @test_throws ArgumentError apply_noise(one, 0.13; minphotons=NaN)
         dim = data([record(0.8, 0.8; photons=NaN)])
         @test_throws "NaN" apply_noise(dim, 0.13)
@@ -55,7 +58,15 @@ using SMLMSim, MicroscopePSFs, Random, Statistics, Test
         @test_throws "from state 1 to state 3" GenericFluor(1e4, [-1.0 2.0 -1.0; 0.0 0.0 0.0; 0.0 0.0 0.0])
         @test_throws ArgumentError GenericFluor(photons=1e4, k_off=-5.0, k_on=1.0)
         # a rate that is 0 but for rounding is not a negative rate
-        @test CTMC([-1.0 1.0 -1e-17; 1.0 -1.0 0.0; 0.0 0.0 0.0], 10.0, 1) isa CTMC
+        rest(k, a, b) = k * (one(k) - a - b)
+        for (k, a, b) in ((1.0, 0.8, 0.2), (1e9, 0.8, 0.2), (1f0, 0.8f0, 0.2f0), (1f6, 0.8f0, 0.2f0))
+            left = rest(k, a, b)
+            @test left < 0
+            @test CTMC([-k k left; k -k 0; 0 0 0], 10 / k, 1) isa CTMC
+            @test GenericFluor(1e4, [-k k left; k -k 0; 0 0 0]) isa GenericFluor
+        end
+        # and a small one beside a fast one is, in numbers that are exact
+        @test_throws ArgumentError CTMC([-10^9 10^9 -1; 1 -1 0; 0 0 0], 1e-9, 1)
     end
 
     @testset "calibration maps belong to a whole image" begin
@@ -119,17 +130,25 @@ using SMLMSim, MicroscopePSFs, Random, Statistics, Test
         _, info = simulate(StaticSMLMConfig(density=0.5, nframes=1, ndatasets=1); pattern=p)
         a, b = Iterators.filter(ab -> ab[1].id == ab[2].id, zip(info.smld_true.emitters, info.smld_true.emitters[2:end])) |> first
         @test hypot(a.x - b.x, a.y - b.y) ≈ 0.2
-        # sites placed by hand stay, also when their number is set after them
-        p.x, p.y = [0.0, 0.1, 0.3], [0.0, 0.0, 0.1]
-        p.n = 3
-        @test p.x == [0.0, 0.1, 0.3]
+        # sites placed by hand stay, whatever is set before and after them, and so do rotated ones
+        x, y = [0.0, 0.1, 0.3], [0.0, 0.0, 0.1]
+        for order in ((:x, :y, :n), (:n, :x, :y), (:y, :n, :x)), T in (Nmer2D, Nmer3D, Nanoruler2D)
+            p = T()
+            for name in order; setproperty!(p, name, (; x, y, n=3)[name]); end
+            @test (p.x, p.y, p.n) == (x, y, 3)
+        end
+        p = Nmer2D()
+        p.x .*= 0.5
+        squeezed = copy(p.x)
+        p.d = 0.2
+        @test p.x == squeezed && p.d == 0.2
     end
 
     @testset "Float32 rates and frame rates" begin
         steady = GenericFluor(2500.0, [-1e-9 1e-9; 1e-9 -1e-9])
         one = data([record(0.8, 0.8)])
-        for rate in (50f0, 50.0, 50), n in (1000,)
-            @test length(kinetic_model(one, steady, n, rate; state1=1, minphotons=50.0).emitters) == n      # 50 photons in every frame
+        for rate in (50f0, 50.0, 50)
+            @test length(kinetic_model(one, steady, 1000, rate; state1=1, minphotons=50.0).emitters) == 1000      # 50 photons in every frame
         end
         @test maximum(abs, intensity_trace(steady, 20_000, 50f0) .- 50) < 1e-6
         # a slow rate beside a fast one: 1 bright, 2 dark for a short time, 3 for a long time
@@ -188,28 +207,31 @@ using SMLMSim, MicroscopePSFs, Random, Statistics, Test
             @test all(e -> clean[ceil(Int, e.y / 0.1), ceil(Int, e.x / 0.1), k] > 0.05 * e.photons, lit)
         end
         @test !occursin("emitters per μm²", page)
-        for config in (StaticSMLMConfig(),)
-            @test occursin("patterns/μm²", sprint(show, config)) && occursin("patterns/μm²", sprint(show, MIME"text/plain"(), config))
-        end
+        config = StaticSMLMConfig()
+        @test occursin("patterns/μm²", sprint(show, config)) && occursin("patterns/μm²", sprint(show, MIME"text/plain"(), config))
 
         # the passage on light from beyond the camera
         page = text("docs", "src", "images.md")
         m = Module()
-        run_in(m, "using SMLMSim, MicroscopePSFs\n" * replace(between(page, "params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=1000", "# Run simulation"), "1000" => "400") * "psf = GaussianPSF(0.15)\n")
+        run_in(m, "using SMLMSim, MicroscopePSFs\n" * between(page, "params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=1000", "# Run simulation") * "psf = GaussianPSF(0.15)\n")
         run_in(m, between(page, "camera = IdealCamera(64, 64, 0.1) ", "```"))
         run_in(m, between(page, "on_image(e) =", "```"))
         @test all(e -> e.dataset == 1, m.truth) && maximum(e -> e.dataset, m.info.smld_model.emitters) == 1
-        @test !isempty(m.truth) && size(m.images) == (64, 64, 400)
+        @test !isempty(m.truth) && size(m.images) == (64, 64, 1000)
     end
 
     @testset "examples: calibration maps, labeling, a spline that covers its molecules" begin
         page = text("docs", "src", "images.md")
         m = Module()
         Random.seed!(95)
+        # the page has `info` and `psf` from its first sCMOS example
         run_in(m, """using SMLMSim, MicroscopePSFs
-            emitters = [Emitter2DFit{Float64}(6.4, 6.4, 1000.0, 0.0, 0.0, 0.0, 0.0, 0.0; σ_xy=0.0, track_id=1, frame=1)]
-            psf = GaussianPSF(0.13); smld = BasicSMLD(emitters, SCMOSCamera(128, 128, 0.1, 1.6), 1, 1)""")
+            psf = GaussianPSF(0.15)
+            _, info = simulate(StaticSMLMConfig(nframes=2, ndatasets=1); camera=SCMOSCamera(128, 128, 0.1, 1.6))""")
+        run_in(m, between(page, "# IdealCamera: Use with poisson_noise", "```"))
         run_in(m, between(page, "# Create per-pixel calibration maps", "```"))
+        @test cor(vec(m.images[:, :, 1]), vec(m.offset_map)) > 0.5
+        run_in(m, between(page, "noise = LineNoise(", "```"))
         @test cor(vec(m.images[:, :, 1]), vec(m.offset_map)) > 0.5
 
         # the README's labeling example, after its diffusion example
@@ -223,9 +245,9 @@ using SMLMSim, MicroscopePSFs, Random, Statistics, Test
         m = Module()
         run_in(m, "using SMLMSim")
         run_in(m, between(page, "mutable struct DoubleRing3D", "# Create camera and parameters"))
-        run_in(m, replace(between(page, "# Create camera and parameters\n", "# Generate images with a 3D"), "2000" => "2", "0.5," => "5.0,"))
+        run_in(m, between(page, "# Create camera and parameters\n", "# Generate images with a 3D"))
         run_in(m, between(page, "xy_sampling, z_sampling", "psf_spline = "))
         z = [e.z for e in m.info.smld_true.emitters]
-        @test length(z) > 1000 && any(>(1), z) && all(x -> first(m.z_range) <= x <= last(m.z_range), z)
+        @test length(z) > 300 && any(>(1), z) && all(x -> first(m.z_range) <= x <= last(m.z_range), z)
     end
 end

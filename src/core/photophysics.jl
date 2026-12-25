@@ -48,7 +48,7 @@ photons = intensity_trace(fluor, 1000, 10.0; burn_in=5.0)
 - burn_in is useful for models with photobleaching to simulate pre-illumination
 - Through 0.7.3 a bleached molecule could hang when the final frame end rounded past the
   CTMC's end time. A state with no transition left now holds through the frame end.
-- `framerate` and `burn_in` are converted to Float64. Through 0.7.4 a Float32 frame rate gave the frames slightly
+- A Float32 `framerate` or `burn_in` is converted to Float64. Through 0.7.4 a Float32 frame rate gave the frames slightly
   unequal lengths, and `kinetic_model` lost frames whose photons fell just below its threshold.
 - The rate matrix and simulation time are promoted to a common floating point type when
   building the chain. Through 0.7.3 a Float32 rate matrix with a Float64 time failed with a
@@ -66,8 +66,9 @@ function intensity_trace(f::GenericFluor, nframes::Int, framerate::Real; state1=
         throw(ArgumentError("burn_in must be non-negative"))
     end
 
-    # The frames' ends are sums of the frame time: in Float32 they round to either side of it
-    framerate, burn_in = Float64(framerate), Float64(burn_in)
+    # In Float32 the ends of the frames round to either side of where they are
+    wide(x) = x isa Union{Float16,Float32} ? Float64(x) : x
+    framerate, burn_in = wide(framerate), wide(burn_in)
 
     # Total simulation time includes burn-in period
     recording_time = nframes / framerate
@@ -309,11 +310,11 @@ function kinetic_model(smld::BasicSMLD, f::Molecule, nframes::Int, framerate::Re
         end
         
         photons = intensity_trace(fm, nframes, framerate; state1=initial_state, burn_in=burn_in)
-        # A model whose γ is NaN, or a factor so large that a photon count overflows: the trace is a Float64 vector, so an
+        # A factor so large that a photon count overflows: the trace is a Float64 vector, so an
         # overflow anywhere in it (a BigFloat model's included) shows as Inf or NaN
-        all(isfinite, photons) ||
-            throw(ArgumentError(string(brightness === nothing ? "" : "brightness drew the factor $(brightness_factors[(dd, track_id)]) from $(_brief(brightness)); ",
-                "with the model's γ = $(f.γ) photons/s and the frame rate $framerate Hz it gives a photon count that is not finite as a Float64")))
+        brightness === nothing || all(isfinite, photons) ||
+            throw(ArgumentError("brightness drew the factor $(brightness_factors[(dd, track_id)]) from $(_brief(brightness)); with the model's γ = $(f.γ) photons/s and the frame rate $framerate Hz it gives a photon count that is not finite as a Float64"))
+        any(isnan, photons) && throw(ArgumentError("the photon counts are NaN, with the model's γ = $(f.γ) photons/s"))
         framenum = findall(p -> p > 0 && _reaches(p, minphotons), photons)
 
         # Create emitter for each frame whose photons reach the threshold
