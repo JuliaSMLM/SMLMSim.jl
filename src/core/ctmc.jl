@@ -102,8 +102,8 @@ function CTMC(q::AbstractMatrix{<:Real}, simulation_time::Real, state1::Integer)
     size(q, 1) == size(q, 2) || throw(ArgumentError("Rate matrix q must be square"))
     1 <= state1 <= size(q, 1) ||
         throw(ArgumentError("Initial state must be between 1 and size(q,1)"))
-    _check_rates(q)
     T = _rate_float_type(q, simulation_time)
+    _check_rates(q)
     _rows_sum_to_zero(q) ||
         @warn "Rate matrix rows should sum to zero; matrix may not represent a valid CTMC"
     return _ctmc(_rate_matrix(q, T), _in_float_type(T, simulation_time, "simulation_time"),
@@ -113,11 +113,11 @@ end
 # Refuse a rate matrix with a rate between two states that is negative or NaN. A rate that is 0 but for rounding, as one left over
 # from a difference or from the logarithm of a matrix, passes: its error grows with the rates and with their number type. Internal.
 function _check_rates(q::AbstractMatrix{<:Real})
-    fastest = maximum(x -> isnan(x) ? zero(x) : abs(x), q; init=0.0)
-    rounding(x) = x isa AbstractFloat ? sqrt(eps(typeof(x))) * fastest : 0
+    size_of(x) = isnan(x) ? 0.0 : abs(Float64(x))
     for (i, row) in enumerate(eachrow(q)), (j, rate) in enumerate(row)
-        (i == j ? !isnan(rate) : rate >= -rounding(rate)) ||
-            throw(ArgumentError("the rate from state $i to state $j is $rate; a rate must not be negative or NaN"))
+        (i == j ? !isnan(rate) : rate >= 0) && continue
+        i != j && rate isa AbstractFloat && rate >= -sqrt(eps(typeof(rate))) * maximum(size_of, q) && continue
+        throw(ArgumentError("the rate from state $i to state $j is $rate; a rate must not be negative or NaN"))
     end
     return nothing
 end
