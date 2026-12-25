@@ -6,7 +6,7 @@ Parameters for static SMLM simulation.
 # Fields
 - `density::Float64`: density in particles per square micron
 - `σ_psf::Float64`: PSF width in microns
-- `minphotons::Int`: minimum photons for detection
+- `minphotons::Int`: photons a molecule must give in a frame to be localized there, counted before the camera's quantum efficiency
 - `ndatasets::Int`: number of datasets to simulate
 - `nframes::Int`: number of frames per dataset
 - `framerate::Float64`: frames per second

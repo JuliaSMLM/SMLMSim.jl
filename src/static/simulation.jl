@@ -52,7 +52,7 @@ and localization uncertainty.
 # Returns
 - `Tuple{BasicSMLD, SimInfo}`: (noisy_data, info)
     - noisy_data: the localizations: positions with localization error, in the frames where a molecule gives at
-      least `params.minphotons` photons
+      least `params.minphotons` photons. The error follows from the photons the camera detects, see `apply_noise`
     - info: SimInfo containing smld_true, smld_model, timing, and counts. `info.smld_model` holds every molecule in
       every frame it gives light in, at its true position, however dim: make images from it. Its records with
       at least `minphotons` photons are those of the noisy data, in the same order:

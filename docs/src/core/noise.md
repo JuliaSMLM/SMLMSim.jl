@@ -25,7 +25,11 @@ $$\sigma_{\text{loc}} \approx \frac{\sigma_{\text{PSF}}}{\sqrt{N}}$$
 
 Where:
 - $\sigma_{\text{PSF}}$ is the width of the point spread function
-- $N$ is the number of photons detected from the emitter
+- $N$ is the number of photons detected from the emitter, in photoelectrons
+
+An `IdealCamera` detects every photon. An `SCMOSCamera` detects the share that its quantum efficiency `qe` gives, so $N$ is
+`qe` times the emitter's photons: with `qe = 0.72` the error is 18% larger than with every photon detected. For a map of `qe`, one
+value for each pixel, SMLMSim takes the mean over the molecule's image. An emitter's `photons` are always counted before the camera.
 
 This formula captures the key insight that localization precision improves with:
 - More photons (higher signal)
@@ -52,7 +56,7 @@ For 3D simulations, you specify the PSF width in each dimension:
 smld_noisy_3d = apply_noise(smld_model_3d, [0.13, 0.13, 0.39]; minphotons=50)  # [σx, σy, σz] in μm
 ```
 
-`minphotons` leaves out the records too dim to localize. Give it with `info.smld_model` of a static run, which holds frames
+`minphotons` leaves out the records too dim to localize, by their photons before the camera. Give it with `info.smld_model` of a static run, which holds frames
 of any brightness.
 
 Note that the axial (z) uncertainty is typically 2-3× larger than the lateral (x,y) uncertainty.
