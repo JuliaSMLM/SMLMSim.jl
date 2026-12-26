@@ -77,10 +77,12 @@ function intensity_trace(f::GenericFluor, nframes::Int, framerate::Real; state1=
     # generate CTMC for full duration (burn_in + recording), in the number type that the
     # rates and the time promote to
     ctmc = CTMC(f.q, simulation_time, state1)
-    T = typeof(ctmc.simulation_time)
+    return _integrate_photons(ctmc, f.γ, nframes, 1 / framerate, burn_in)
+end
 
-    # generate integrated photons (recording starts after burn_in)
-    exptime = 1 / framerate
+# The photons of each frame of `exptime` seconds, the first starting at `burn_in`. A function of its own because the number type of
+# the chain is known only once it is built: in the caller this loop would look up every call in every frame. Internal.
+function _integrate_photons(ctmc::CTMC{T}, γ, nframes::Int, exptime, burn_in) where {T}
     photons = zeros(nframes)
     for nn = 1:nframes
         t = burn_in + (nn - 1) * exptime  # offset by burn_in
@@ -91,7 +93,7 @@ function intensity_trace(f::GenericFluor, nframes::Int, framerate::Real; state1=
             tend = min(frameend, nexttime)
             tend <= t && (tend = frameend)   # no transition left: the state holds to the frame end
             if currentstate == 1  # the fluorescent state
-                photons[nn] += f.γ * (tend - t)
+                photons[nn] += γ * (tend - t)
             end
             t = tend
         end

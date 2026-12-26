@@ -158,6 +158,34 @@ using SMLMSim, MicroscopePSFs, Random, Statistics, Test
         end
     end
 
+    @testset "the frames of a trace cost no more than their numbers" begin
+        # The loop over the frames must know the number type of the chain; looked up in every frame it took about 100 bytes for each
+        # and 20 times as long
+        bytes(f, n, rate) = @allocated intensity_trace(f, n, rate)
+        for q in ([-1e-9 1e-9; 1e-9 -1e-9], Float32[-1f-9 1f-9; 1f-9 -1f-9])
+            steady = GenericFluor(2500.0, q)
+            bytes(steady, 10, 50.0)
+            @test bytes(steady, 100_000, 50.0) < 1.5 * 8 * 100_000
+        end
+    end
+
+    @testset "a dead pixel reads its offset" begin
+        n = 12
+        maps(value) = (g = fill(0.5, n, n); g[3, 4] = value; g)
+        camera(gain) = SCMOSCamera(n, n, 0.1, 1.5; offset=100.0, gain)
+        for line_noise in (nothing, LineNoise(sd=0.4), LineNoise(sd=0.4, dims=1))
+            read(gain) = (Random.seed!(93); scmos_noise(fill(50.0, n, n), camera(gain); line_noise))
+            live, dead, marked = read(maps(0.5)), read(maps(0.0)), read(maps(NaN))
+            @test dead[3, 4] == marked[3, 4] == 100
+            @test dead == marked
+            @test count(dead .!= live) == 1                 # the other pixels keep their numbers
+        end
+        # through the images, as a molecule sees it
+        run = data([record(0.35, 0.25; photons=500.0)], camera(maps(0.0)))
+        image = gen_images(run, GaussianPSF(0.13); camera_noise=true)[1]
+        @test all(isfinite, image) && image[3, 4, 1] == 100 && maximum(image) > 110
+    end
+
     @testset "a chain counts what happens before its end" begin
         Random.seed!(92)
         shown(c) = sprint(show, MIME"text/plain"(), c)

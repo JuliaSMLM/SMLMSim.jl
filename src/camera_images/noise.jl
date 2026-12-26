@@ -161,10 +161,13 @@ function _line_offsets(noise::LineNoise, n_lines::Int, n_pixels::Int)
     return offsets
 end
 
+# In a map a gain of 0 or NaN marks a dead pixel, which reads its offset alone: no electrons become digital units. Internal.
+_live_gain(gain) = iszero(gain) || isnan(gain) ? oftype(gain, Inf) : gain
+
 _add_line_noise!(image, ::Nothing, gain) = nothing
 function _add_line_noise!(image::AbstractMatrix, noise::LineNoise, gain)
     lines = noise.dims == 2 ? image : transpose(image)
-    gains = noise.dims == 2 || gain isa Number ? gain : transpose(gain)
+    gains = gain isa Number ? gain : _live_gain.(noise.dims == 2 ? gain : transpose(gain))
     lines .+= _line_offsets(noise, size(lines)...) ./ gains
     return nothing
 end
@@ -178,7 +181,8 @@ Apply realistic sCMOS camera noise model to an image.
 - `image::AbstractMatrix{T}`: Input image with values representing photon counts
 - `camera::SCMOSCamera`: sCMOS camera with calibration parameters (offset, gain, readnoise, qe). When one of them is a map, the
   image must have the map's size, else `DimensionMismatch`: for a part of the sensor, give a camera with that part of the maps.
-  Through 0.7.3 a smaller image got the calibration of the sensor's first corner. A pixel whose qe is NaN detects nothing
+  Through 0.7.3 a smaller image got the calibration of the sensor's first corner. In a map, 0 or NaN marks a dead pixel: with
+  that qe it detects nothing, and with that gain it reads its offset alone (through 0.7.3 Inf or NaN)
 
 # Keyword arguments
 - `line_noise::Union{Nothing,LineNoise}=nothing`: noise shared by the pixels of a line, see [`LineNoise`](@ref)
@@ -256,7 +260,7 @@ function scmos_noise!(image::AbstractMatrix{T}, camera::SCMOSCamera;
         for i in 1:height
             # Get pixel-specific parameters (scalar or indexed)
             qe = camera.qe isa Number ? camera.qe : camera.qe[i, j]
-            gain = camera.gain isa Number ? camera.gain : camera.gain[i, j]
+            gain = camera.gain isa Number ? camera.gain : _live_gain(camera.gain[i, j])
             offset = camera.offset isa Number ? camera.offset : camera.offset[i, j]
             readnoise = camera.readnoise isa Number ? camera.readnoise : camera.readnoise[i, j]
 

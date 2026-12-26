@@ -107,7 +107,7 @@ end
         other = SCMOSCamera(EDGES, collect(0.0:0.1:2.4), 0.0, 1.0, 0.0, fill(0.8, n))
         @test_throws "qe is a map of $(n[1]) × $(n[2]) pixels and the camera has 24 × 32" apply_noise(data([e], other), 0.13)
     end
-    @test_throws "photons detected are NaN" sigma(e, camera(NaN))
+    @test_throws ArgumentError sigma(e, camera(NaN))        # refused here, or by SMLMData when the camera is built
     @test_throws "photons detected are NaN" sigma(spot(NaN, 1.2), camera(step))
 end
 

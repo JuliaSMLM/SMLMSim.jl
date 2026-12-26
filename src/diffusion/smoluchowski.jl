@@ -429,8 +429,9 @@ Internal, and kept through 0.7.
 - `state::Symbol=:monomer`: Initial state (:monomer or :dimer)
 
 # Returns
-- `Vector{<:AbstractDiffusingEmitter}`: Vector of diffusing emitters. An `Emitter2D` or `Emitter3D`, which has no
-  dataset or track_id, gets dataset 1 and a track_id above the largest in `emitters`, in input order.
+- `Vector{<:AbstractDiffusingEmitter}`: Vector of diffusing emitters, all of dataset 1: the datasets of a static run are
+  recordings of the same molecules, which start together. An `Emitter2D` or `Emitter3D`, which has no track_id, gets one
+  above the largest in `emitters`, in input order.
 
 # Example
 ```julia
@@ -457,7 +458,7 @@ function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, phot
                 photons,            # Photons
                 0.0,                # Initial timestamp
                 1,                  # Initial frame
-                has_id(e) ? e.dataset : 1,   # Dataset
+                1,                  # Dataset
                 track_id,           # ID
                 state,              # Initial state
                 nothing             # No partner initially
@@ -470,7 +471,7 @@ function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, phot
                 photons,            # Photons
                 0.0,                # Initial timestamp
                 1,                  # Initial frame
-                has_id(e) ? e.dataset : 1,   # Dataset
+                1,                  # Dataset
                 track_id,           # ID
                 state,              # Initial state
                 nothing             # No partner initially
