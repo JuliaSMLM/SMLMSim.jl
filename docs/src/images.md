@@ -293,8 +293,9 @@ This creates realistic spatial artifacts visible in the images, including:
 `scmos_noise` on an image of your own needs one of the size of the maps. For a part of the sensor, give a camera with that part of
 its maps; an image of another size is an error.
 
-A dead pixel is marked in a map by 0 or `NaN`. With that `qe` it detects nothing and still has read noise; with that `gain` it reads
-its offset alone.
+A dead pixel is marked in a map by a `qe` or a `gain` of 0 or `NaN`, or by an `offset` or a `readnoise` that is not finite. With that
+`qe` it detects nothing and still has read noise; with that `gain` it reads its offset alone; with that `offset` or `readnoise` it
+reads 0.
 
 For demonstration of extreme artifacts, see `dev/scmos_quick_demo.jl` in the repository.
 

@@ -169,7 +169,7 @@ using SMLMSim, MicroscopePSFs, Random, Statistics, Test
         end
     end
 
-    @testset "a dead pixel reads its offset" begin
+    @testset "a dead pixel reads its offset, or 0" begin
         n = 12
         maps(value) = (g = fill(0.5, n, n); g[3, 4] = value; g)
         camera(gain) = SCMOSCamera(n, n, 0.1, 1.5; offset=100.0, gain)
@@ -179,6 +179,15 @@ using SMLMSim, MicroscopePSFs, Random, Statistics, Test
             @test dead[3, 4] == marked[3, 4] == 100
             @test dead == marked
             @test count(dead .!= live) == 1                 # the other pixels keep their numbers
+            # an offset or a read noise that is not finite: the pixel reads 0, the others as they would without the mark
+            for name in (:offset, :readnoise), value in (NaN, Inf, -Inf)
+                marks = fill(name == :offset ? 100.0 : 1.5, n, n); marks[3, 4] = value
+                cam = SCMOSCamera(0.1 .* (0:n), 0.1 .* (0:n); (offset=100.0, readnoise=1.5, gain=0.5, (name => marks,)...)...)
+                image = (Random.seed!(93); scmos_noise(fill(50.0, n, n), cam; line_noise))
+                @test image[3, 4] == 0 && all(isfinite, image)
+                @test minimum(image[k] for k in CartesianIndices(image) if k != CartesianIndex(3, 4)) > 120
+                name == :offset && @test count(image .!= live) == 1
+            end
         end
         # through the images, as a molecule sees it
         run = data([record(0.35, 0.25; photons=500.0)], camera(maps(0.0)))
