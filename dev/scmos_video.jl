@@ -88,8 +88,8 @@ params = DiffusionSMLMConfig(
     diff_monomer = D
 )
 
-smld, _ = simulate(params; camera=camera_scmos, γ=photons * fps)
-println("  Generated $(length(smld.emitters)) localizations")
+smld, info = simulate(params; camera=camera_scmos, γ=photons * fps)
+println("  Simulated $(info.n_emitters) molecules")
 
 # Generate images
 println("\nGenerating images...")

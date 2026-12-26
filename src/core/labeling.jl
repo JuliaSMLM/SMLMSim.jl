@@ -43,7 +43,7 @@ struct FixedLabeling <: AbstractLabeling
 
     function FixedLabeling(n::Int, efficiency::Float64)
         n < 0 && throw(ArgumentError("n must be non-negative"))
-        (efficiency < 0 || efficiency > 1) && throw(ArgumentError("efficiency must be between 0 and 1"))
+        0 <= efficiency <= 1 || throw(ArgumentError("efficiency must be between 0 and 1"))
         new(n, efficiency)
     end
 end
@@ -83,8 +83,8 @@ struct PoissonLabeling <: AbstractLabeling
     efficiency::Float64
 
     function PoissonLabeling(mean::Float64, efficiency::Float64)
-        mean < 0 && throw(ArgumentError("mean must be non-negative"))
-        (efficiency < 0 || efficiency > 1) && throw(ArgumentError("efficiency must be between 0 and 1"))
+        mean >= 0 || throw(ArgumentError("mean must be non-negative"))
+        0 <= efficiency <= 1 || throw(ArgumentError("efficiency must be between 0 and 1"))
         new(mean, efficiency)
     end
 end
@@ -124,8 +124,8 @@ struct BinomialLabeling <: AbstractLabeling
 
     function BinomialLabeling(n::Int, p::Float64, efficiency::Float64)
         n < 0 && throw(ArgumentError("n must be non-negative"))
-        (p < 0 || p > 1) && throw(ArgumentError("p must be between 0 and 1"))
-        (efficiency < 0 || efficiency > 1) && throw(ArgumentError("efficiency must be between 0 and 1"))
+        0 <= p <= 1 || throw(ArgumentError("p must be between 0 and 1"))
+        0 <= efficiency <= 1 || throw(ArgumentError("efficiency must be between 0 and 1"))
         new(n, p, efficiency)
     end
 end

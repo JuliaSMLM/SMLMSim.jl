@@ -453,6 +453,13 @@ end
         @test length(de) == length(smld_static.emitters) && all(e -> e.state == :monomer, de)
         sd, _ = simulate(DiffusionSMLMConfig(t_max=0.2); starting_conditions=de)
         @test length(sd.emitters) > 0
+        # several datasets are recordings of the same molecules: each molecule that was seen starts once
+        several, _ = simulate(StaticSMLMConfig(nframes=50, ndatasets=4))
+        de = SMLMSim.InteractionDiffusion.convert_to_diffusing_emitters(several.emitters)
+        @test length(unique(e.dataset for e in several.emitters)) > 1
+        sd, info = @test_logs (:warn, r"repeated track_id") match_mode=:any simulate(DiffusionSMLMConfig(t_max=0.2); starting_conditions=de)
+        @test info.n_emitters == length(unique(e.track_id for e in several.emitters)) > 0
+        @test all(e -> e.dataset == 1, sd.emitters)
     end
 
     @testset "(j) final-state functions" begin

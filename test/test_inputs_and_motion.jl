@@ -93,7 +93,7 @@ end
     @test conv([Emitter3D{Float64}(1.0, 2.0, 3.0, 500.0)])[1].z == 3.0
     fit = Emitter2DFit{Float64}(1.0, 2.0, 5e2, 0.0, 0.0, 0.0, 0.0, 0.0; dataset=2, track_id=7)
     out = conv(AbstractEmitter[Emitter2D{Float64}(1.0, 2.0, 500.0), fit])
-    @test [(e.dataset, e.track_id) for e in out] == [(1, 8), (2, 7)]
+    @test [(e.dataset, e.track_id) for e in out] == [(1, 8), (1, 7)]     # the molecules start one run together
     last = Emitter2DFit{Float64}(1.0, 2.0, 5e2, 0.0, 0.0, 0.0, 0.0, 0.0; track_id=typemax(Int) - 1)
     @test conv(AbstractEmitter[last, Emitter2D{Float64}(1.0, 2.0, 5e2)])[2].track_id == typemax(Int)
 end

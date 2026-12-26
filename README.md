@@ -36,7 +36,7 @@ using SMLMSim
 
 # Define a camera and simulation parameters
 camera = IdealCamera(128, 128, 0.1)  # 128×128 pixels, 100nm pixels
-params = StaticSMLMConfig(density=1.0, σ_psf=0.13) # Density 1/μm², PSF 130nm
+params = StaticSMLMConfig(density=1.0, σ_psf=0.13) # 1 pattern per μm², PSF 130nm
 
 # Run simulation for an 8-molecule ring pattern
 smld_noisy, info = simulate(
@@ -108,7 +108,7 @@ labeling = BinomialLabeling(4, 0.8)
 labeling = PoissonLabeling(1.5; efficiency=0.9)
 
 # Use in simulation
-smld_noisy, info = simulate(params; pattern=Nmer2D(), labeling=PoissonLabeling(1.5))
+smld_noisy, info = simulate(StaticSMLMConfig(); pattern=Nmer2D(), labeling=PoissonLabeling(1.5))
 ```
 
 ### Molecules & Photophysics
@@ -122,7 +122,7 @@ fluor = GenericFluor(10000.0, [-10.0 10.0; 1e-2 -1e-2]) # γ=1e4, k_off=10, k_on
 
 ### Localization Uncertainty
 
-Realistic noise based on PSF width (`σ_psf`) and photon counts is added in static simulations.
+Realistic noise based on PSF width (`σ_psf`) and the photons the camera detects is added in static simulations.
 
 ### Image Generation
 
@@ -250,7 +250,7 @@ images_ideal, _ = gen_images(smld_ideal, psf, bg=10.0, poisson_noise=true)
 # Compare statistics
 println("sCMOS: mean=$(round(mean(images_scmos), digits=1)) ADU, std=$(round(std(images_scmos), digits=1))")
 println("Ideal: mean=$(round(mean(images_ideal), digits=1)) photons, std=$(round(std(images_ideal), digits=1))")
-# sCMOS includes offset (~100 ADU) and spatially-varying gain/readnoise
+# This sCMOS camera has the default offset 0, gain 1 and quantum efficiency qe 1; give it offset, gain, readnoise and qe, as numbers or maps, for those of yours
 ```
 
 ## Further Information

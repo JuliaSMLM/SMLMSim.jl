@@ -16,6 +16,7 @@ Defines a fluorophore with photophysical properties.
 Positional construction preserves the floating point types. `intensity_trace` promotes the
 rate matrix and simulation time to a common floating point type when building the chain.
 Through 0.7.3 a Float32 rate matrix with a Float64 time failed with a method error.
+A negative or NaN rate between two states throws `ArgumentError`.
 
 # Fields
 - `γ::AbstractFloat`: Photon emission rate in Hz. Default: 1e5
@@ -49,6 +50,11 @@ struct GenericFluor <: Molecule
     γ::AbstractFloat
     q::Array{<:AbstractFloat}
     spectrum::Union{Nothing,AbstractEmissionSpectrum}
+
+    function GenericFluor(γ, q, spectrum)
+        q isa AbstractMatrix && _check_rates(q)
+        return new(γ, q, spectrum)
+    end
 end
 
 # The two-argument form, as before the spectrum field: no spectrum. Its arguments are

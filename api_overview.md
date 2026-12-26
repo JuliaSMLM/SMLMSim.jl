@@ -66,9 +66,9 @@ Parameters for static SMLM simulation with fixed molecular patterns.
 
 ```julia
 Base.@kwdef mutable struct StaticSMLMConfig <: SMLMSimParams
-    density::Float64 = 1.0          # density in particles per square micron
+    density::Float64 = 1.0          # density in patterns per square micron
     σ_psf::Float64 = 0.13           # PSF width in microns
-    minphotons::Int = 50            # minimum photons for detection
+    minphotons::Int = 50            # photons needed to localize, before the camera
     ndatasets::Int = 10             # number of datasets to simulate
     nframes::Int = 1000             # number of frames per dataset
     framerate::Float64 = 50.0       # frames per second
@@ -173,8 +173,8 @@ struct SimInfo <: AbstractSMLMInfo
     smld_true::Any                  # Ground truth positions (static only)
     smld_model::Any                 # After kinetic model (static only)
     n_patterns::Int                 # Number of spatial patterns
-    n_emitters::Int                 # Total emitters simulated
-    n_localizations::Int            # Total localizations generated
+    n_emitters::Int                 # Number of molecules simulated
+    n_localizations::Int            # Records in the first output; a diffusion run has one for each molecule, frame and recorded step
     n_frames::Int                   # Number of frames
     end_state::Any                  # Diffusion only: the DiffusionState to continue the run
 end
@@ -578,7 +578,10 @@ overflow throws once the molecule's blinking is simulated.
 
 #### apply_noise
 
-Add localization uncertainty to emitter positions based on photon counts.
+Add localization uncertainty to emitter positions based on photon counts. The error on each axis is the PSF width over
+`sqrt(N)`, with `N` the photoelectrons detected: the photons times the quantum efficiency of an `SCMOSCamera` (for a map
+of it, its mean over the molecule's image), and all photons with an `IdealCamera`. `minphotons` and `emitter.photons` count photons
+before the camera.
 
 ```julia
 # Example usage of apply_noise
@@ -992,7 +995,7 @@ using MicroscopePSFs
 
 # Define a camera and simulation parameters
 camera = IdealCamera(128, 128, 0.1)  # 128×128 pixels, 100nm pixels
-params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=1000)
+params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=1000, ndatasets=1)  # images show one dataset; the default is 10
 
 # Run simulation for an 8-molecule ring pattern
 smld_noisy, info = simulate(
@@ -1052,7 +1055,7 @@ images, img_info = gen_images(smld, psf;
     poisson_noise=true   # Add realistic photon counting noise
 )
 
-println("Simulation complete with $(length(smld.emitters)) emitters")
+println("Simulation complete with $(info.n_emitters) molecules")
 println("Average dimer fraction: $(mean(dimer_fraction))")
 println("Average dimer lifetime: $(avg_lifetime) seconds")
 ```
@@ -1106,6 +1109,7 @@ params = StaticSMLMConfig(
     density = 0.5,
     σ_psf = 0.13,
     nframes = 2000,
+    ndatasets = 1,       # images show one dataset; the default is 10
     ndims = 3,
     zrange = [-1.0, 1.0]
 )
@@ -1133,7 +1137,7 @@ psf_scalar = ScalarPSF(1.4, 0.532, 1.52; zernike_coeffs=zc)
 # Create SplinePSF for speed
 xy_sampling, z_sampling = 0.05, 0.1
 x_range = y_range = -1.0:xy_sampling:1.0
-z_range = -1.0:z_sampling:1.0
+z_range = -1.4:z_sampling:1.4    # the zrange of the pattern centers, ±1 μm, and the pattern's reach beyond it, 0.34 μm: outside there is no light
 psf_spline = SplinePSF(psf_scalar, x_range, y_range, z_range)
 
 # Generate images using the spline PSF with finite support

@@ -8,9 +8,9 @@ Parameters:
 - D = 0.1 μm²/s diffusion coefficient
 - 0.1 μm pixel size
 - 100 fps (10 ms exposure)
-- 200 frames (2 seconds total)
+- 50 frames (0.5 seconds total)
 - 1 molecule/μm² density
-- 200 photons per localization
+- 200 photons per molecule and frame
 """
 
 using SMLMSim
@@ -28,7 +28,7 @@ pixel_size = 0.1 # μm
 fps = 100        # frames per second
 n_frames = 50    # total frames (reduced for faster demo)
 density = 1.0    # molecules per μm²
-photons = 200.0  # photons per localization
+photons = 200.0  # photons per molecule and frame
 box_size = 10.0  # μm (10x10 μm field of view)
 
 println("\nSimulation Parameters:")
@@ -37,7 +37,7 @@ println("  Pixel size: $pixel_size μm")
 println("  Frame rate: $fps fps")
 println("  Total frames: $n_frames")
 println("  Density: $density molecules/μm²")
-println("  Photons: $photons per localization")
+println("  Photons: $photons per molecule and frame")
 println("  Field of view: $(box_size)x$(box_size) μm²")
 
 # Calculate camera dimensions
@@ -122,9 +122,9 @@ params = DiffusionSMLMConfig(
 )
 
 # Run simulation (returns (smld, info))
-smld, _ = simulate(params; camera=camera_scmos, photons=photons)
+smld, info = simulate(params; camera=camera_scmos, γ=photons * fps)  # γ in photons/s
 
-println("  Generated $(length(smld.emitters)) localizations")
+println("  Simulated $(info.n_emitters) molecules")
 println("  Frames: $(smld.n_frames)")
 
 # Generate images with sCMOS camera noise

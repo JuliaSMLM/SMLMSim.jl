@@ -32,7 +32,7 @@ using MicroscopePSFs
 
 # Create or load an SMLD object
 # (This could be from either static or diffusion simulation)
-params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=1000)
+params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=1000, ndatasets=1)  # images show one dataset; the default is 10
 camera = IdealCamera(128, 128, 0.1)  # 128×128 pixels, 100nm pixels
 pattern = Nmer2D(n=6, d=0.2)  # Hexamer with 200nm diameter
 molecule = GenericFluor(1e4, [-50.0 50.0; 1e-2 -1e-2])  # Blinking model
@@ -60,8 +60,14 @@ Make images from `info.smld_model`, not from the first output, `smld_noisy`. `sm
 positions carry a new error in every frame, so a molecule that stands still would jump about in the images, and a fit
 of them would look less precise than it is. `gen_images` warns when it is given such data. `info.smld_model` also holds
 the frames in which a molecule gives less than `minphotons` photons. They are too dim to be localized, and a camera
-still sees their light. Through 0.7.3 they were missing from it. The true positions of the localizations alone are
-`filter(e -> e.photons >= params.minphotons * (1 - 1e-9), info.smld_model.emitters)`.
+still sees their light. Through 0.7.3 they were missing from it. The true position of each localization is in the record of
+the same molecule in the same frame:
+
+```julia
+key(e) = (e.dataset, e.frame, e.track_id)
+true_record = Dict(key(e) => e for e in info.smld_model.emitters)
+truth = [true_record[key(e)] for e in smld_noisy.emitters]
+```
 
 ### Light from beyond the Camera
 
@@ -79,12 +85,13 @@ images, img_info = gen_images(info.smld_model, psf; camera=camera)
 
 `img_info.n_photons_total` counts the light of every molecule in the frames, that which misses the camera included.
 
-The localizations and `info.smld_model` then hold molecules that are not in the image. Drop them before counting what an
+The localizations have the error of the run's camera, not of the image's: for an image on an sCMOS camera, simulate on a larger
+`SCMOSCamera` of the same `qe` (a map of it has to cover the larger camera). They and `info.smld_model` then hold molecules that are not in the image. Drop them before counting what an
 analysis of the image missed:
 
 ```julia
 on_image(e) = 0 <= e.x <= 6.4 && 0 <= e.y <= 6.4
-truth = filter(on_image, info.smld_model.emitters)
+truth = filter(e -> e.dataset == 1 && on_image(e), info.smld_model.emitters)   # the dataset in the images, here the only one
 ```
 
 In a diffusion run the box is the sample, and a camera inside it is already lit from outside.
@@ -223,13 +230,11 @@ SMLMSim supports.
 ```julia
 # IdealCamera: Use with poisson_noise for simple shot noise
 camera_ideal = IdealCamera(128, 128, 0.1)
-smld = BasicSMLD(emitters, camera_ideal, n_frames, n_datasets)
-images_ideal, img_info_ideal = gen_images(smld, psf, bg=10.0, poisson_noise=true)
+images_ideal, img_info_ideal = gen_images(info.smld_model, psf; camera=camera_ideal, bg=10.0, poisson_noise=true)
 
 # SCMOSCamera: Use with camera_noise for realistic noise
 camera_scmos = SCMOSCamera(128, 128, 0.1, 1.6)
-smld = BasicSMLD(emitters, camera_scmos, n_frames, n_datasets)
-images_scmos, img_info_scmos = gen_images(smld, psf, bg=10.0, camera_noise=true)
+images_scmos, img_info_scmos = gen_images(info.smld_model, psf; camera=camera_scmos, bg=10.0, camera_noise=true)
 ```
 
 !!! warning "Camera Type Compatibility"
@@ -272,15 +277,25 @@ camera_scmos = SCMOSCamera(
     0.95  # Uniform quantum efficiency (could also be a matrix)
 )
 
-# Generate images with realistic spatial artifacts
-# (offset gradient, readnoise stripes, etc.)
-images, img_info = gen_images(smld, psf, bg=10.0, camera_noise=true)
+# Simulate on this camera, whose quantum efficiency sets the error of the localizations
+params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=100, ndatasets=1)
+smld_noisy, info = simulate(params; camera=camera_scmos)
+
+# Generate images with realistic spatial artifacts (offset gradient, readnoise stripes, etc.)
+images, img_info = gen_images(info.smld_model, psf; bg=10.0, camera_noise=true)
 ```
 
 This creates realistic spatial artifacts visible in the images, including:
 - **Offset gradients**: Fixed pattern across sensor
 - **Readnoise variation**: Some pixels noisier than others
 - **Gain non-uniformity**: Affects signal scaling
+
+`scmos_noise` on an image of your own needs one of the size of the maps. For a part of the sensor, give a camera with that part of
+its maps; an image of another size is an error.
+
+A dead pixel is marked in a map by a `qe` or a `gain` of 0 or `NaN`, or by an `offset` or a `readnoise` that is not finite. With that
+`qe` it detects nothing and still has read noise; with that `gain` it reads its offset alone; with that `offset` or `readnoise` it
+reads 0.
 
 For demonstration of extreme artifacts, see `dev/scmos_quick_demo.jl` in the repository.
 
@@ -297,7 +312,7 @@ noise = LineNoise(
     neighbor=0.2,        # correlation between lines next to each other (default 0)
     dims=2               # lines run along x, the rows of the image (default); 1: along y
 )
-images, img_info = gen_images(smld, psf, bg=10.0, camera_noise=true, line_noise=noise)
+images, img_info = gen_images(info.smld_model, psf; bg=10.0, camera_noise=true, line_noise=noise)
 ```
 
 The offset is Gaussian. Two pixels ``d`` apart on one line have the covariance ``\mathrm{sd}^2 e^{-d/L}``, with ``L`` the

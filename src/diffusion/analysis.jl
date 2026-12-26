@@ -150,6 +150,8 @@ end
 # Which molecule a record belongs to: joined runs, one a dataset, number their molecules alike. A record without a dataset is of the first
 _molecule(e) = (hasproperty(e, :dataset) ? Int(e.dataset) : 1, Int(e.track_id))
 
+_place(e) = hasproperty(e, :z) ? (e.x, e.y, e.z) : (e.x, e.y)
+
 # Frame-only records remain supported; equal temporal keys keep their input order.
 _record_time_key(e) = hasproperty(e, :timestamp) ? (e.frame, e.timestamp) : (e.frame,)
 
@@ -167,7 +169,7 @@ function _histories(emitters; times::Bool,
         for k in 2:length(idx)
             a, b = emitters[idx[k-1]], emitters[idx[k]]
             hasproperty(a, :timestamp) && hasproperty(b, :timestamp) || continue
-            _record_time_key(a) == _record_time_key(b) && (a.x, a.y) != (b.x, b.y) &&
+            _record_time_key(a) == _record_time_key(b) && _place(a) != _place(b) &&
                 throw(ArgumentError(string("molecule $id of dataset $dataset is at two places at the time $(a.timestamp) s, as when ",
                     "joined runs number their molecules alike; ", advice)))
             times && b.frame != a.frame && b.timestamp <= a.timestamp &&

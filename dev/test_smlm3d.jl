@@ -166,7 +166,7 @@ zc = ZernikeCoefficients(15)
 zc.phase[6] = 0.5 # Zernike coefficient for astigmatism
 psf_raw = ScalarPSF(1.2, 0.6, 1.33; zernike_coeffs = zc)  # 130nm PSF width
 x_range = y_range = range(-2.0, 2.0, step=0.05)  # 41×41 lateral grid, 4μm range
-z_range = range(-1.0, 1.0, step=0.1)            # 21 z-planes, 2μm range
+z_range = range(-2.2, 2.2, step=0.1)            # 45 z-planes: zrange above, ±2 μm, and the pattern's reach; outside there is no light
 psf = SplinePSF(psf_raw, x_range, y_range, z_range)
 
 # Generate camera images

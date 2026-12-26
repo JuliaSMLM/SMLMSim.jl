@@ -20,6 +20,7 @@ Non-integer and negative values are handled specially:
 - Non-integer values are accepted (treating them as expected photon counts)
 - Negative values are clipped to zero before applying noise
 - Zero values remain zero (as Poisson(0) always returns 0)
+- NaN throws `ArgumentError`; through 0.7.3 it became zero
 
 # Example
 ```julia
@@ -62,6 +63,7 @@ poisson_noise!(image)  # image is modified in-place
 ```
 """
 function poisson_noise!(image::AbstractArray{T}) where T<:Real
+    _check_no_nan(image)
     # Apply Poisson noise to each element in-place
     for i in eachindex(image)
         # Clip negative values to 0
@@ -77,6 +79,9 @@ function poisson_noise!(image::AbstractArray{T}) where T<:Real
 
     return nothing
 end
+
+# A NaN in an image, from the photons of a molecule or a background, would turn into a dark pixel. Internal.
+_check_no_nan(image) = any(isnan, image) && throw(ArgumentError("the image holds NaN: check the photons of the molecules and the background"))
 
 """
     LineNoise(; sd, corr_length=Inf, neighbor=0.0, dims=2)
@@ -156,10 +161,22 @@ function _line_offsets(noise::LineNoise, n_lines::Int, n_pixels::Int)
     return offsets
 end
 
+# In a map a gain of 0 or NaN marks a dead pixel, which reads its offset alone: no electrons become digital units. Internal.
+_live_gain(gain) = iszero(gain) || isnan(gain) ? oftype(gain, Inf) : gain
+
+# In a map an offset or a read noise that is not finite marks a dead pixel too, which reads 0: a camera records no NaN. Internal.
+_zero_dead!(image, ::Number) = nothing
+function _zero_dead!(image, map::AbstractMatrix)
+    for k in CartesianIndices(map)
+        isfinite(map[k]) || (image[k] = 0)
+    end
+    return nothing
+end
+
 _add_line_noise!(image, ::Nothing, gain) = nothing
 function _add_line_noise!(image::AbstractMatrix, noise::LineNoise, gain)
     lines = noise.dims == 2 ? image : transpose(image)
-    gains = noise.dims == 2 || gain isa Number ? gain : transpose(gain)
+    gains = gain isa Number ? gain : _live_gain.(noise.dims == 2 ? gain : transpose(gain))
     lines .+= _line_offsets(noise, size(lines)...) ./ gains
     return nothing
 end
@@ -171,7 +188,11 @@ Apply realistic sCMOS camera noise model to an image.
 
 # Arguments
 - `image::AbstractMatrix{T}`: Input image with values representing photon counts
-- `camera::SCMOSCamera`: sCMOS camera with calibration parameters (offset, gain, readnoise, qe)
+- `camera::SCMOSCamera`: sCMOS camera with calibration parameters (offset, gain, readnoise, qe). When one of them is a map, the
+  image must have the map's size, else `DimensionMismatch`: for a part of the sensor, give a camera with that part of the maps.
+  Through 0.7.3 a smaller image got the calibration of the sensor's first corner. In a map, a qe or gain of 0 or NaN and
+  an offset or readnoise that is not finite mark a dead pixel. With that qe it detects nothing, with that gain it reads its
+  offset alone, and with that offset or readnoise it reads 0; through 0.7.3 the last three could give Inf or NaN
 
 # Keyword arguments
 - `line_noise::Union{Nothing,LineNoise}=nothing`: noise shared by the pixels of a line, see [`LineNoise`](@ref)
@@ -239,13 +260,17 @@ scmos_noise!(image, camera)  # image is modified in-place
 function scmos_noise!(image::AbstractMatrix{T}, camera::SCMOSCamera;
                       line_noise::Union{Nothing,LineNoise}=nothing) where T<:Real
     height, width = size(image)
+    for name in (:offset, :gain, :readnoise, :qe)
+        _check_map_size(getfield(camera, name), name, size(image), "the image")
+    end
+    _check_no_nan(image)
 
     # Apply sCMOS noise model to each pixel in-place
     for j in 1:width
         for i in 1:height
             # Get pixel-specific parameters (scalar or indexed)
             qe = camera.qe isa Number ? camera.qe : camera.qe[i, j]
-            gain = camera.gain isa Number ? camera.gain : camera.gain[i, j]
+            gain = camera.gain isa Number ? camera.gain : _live_gain(camera.gain[i, j])
             offset = camera.offset isa Number ? camera.offset : camera.offset[i, j]
             readnoise = camera.readnoise isa Number ? camera.readnoise : camera.readnoise[i, j]
 
@@ -276,5 +301,7 @@ function scmos_noise!(image::AbstractMatrix{T}, camera::SCMOSCamera;
     # The offsets the lines share, in electrons like the read noise, so converted by the same gain
     _add_line_noise!(image, line_noise, camera.gain)
 
+    _zero_dead!(image, camera.offset)
+    _zero_dead!(image, camera.readnoise)
     return nothing
 end

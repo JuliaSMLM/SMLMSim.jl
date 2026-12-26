@@ -52,12 +52,11 @@ and localization uncertainty.
 # Returns
 - `Tuple{BasicSMLD, SimInfo}`: (noisy_data, info)
     - noisy_data: the localizations: positions with localization error, in the frames where a molecule gives at
-      least `params.minphotons` photons
+      least `params.minphotons` photons. The error follows from the photons the camera detects, see `apply_noise`
     - info: SimInfo containing smld_true, smld_model, timing, and counts. `info.smld_model` holds every molecule in
-      every frame it gives light in, at its true position, however dim: make images from it. Its records with
-      at least `minphotons` photons are those of the noisy data, in the same order:
-      `filter(e -> e.photons >= params.minphotons * (1 - 1e-9), info.smld_model.emitters)` gives the true positions of the localizations. Through 0.7.3 it
-      held only those, so the light of dim frames was missing from images.
+      every frame it gives light in, at its true position, however dim: make images from it. The true position of a
+      localization is in the record with the same `dataset`, `frame` and `track_id`. Through 0.7.3 `info.smld_model`
+      held only the records of localizations, so the light of dim frames was missing from images.
 
 # Example
 ```julia
@@ -123,8 +122,8 @@ smld_noisy, info = simulate(params; starting_conditions=custom_emitters)
   x and in y, so the last pixel row and column held no pattern center; and binding sites of a
   pattern centered near an edge were kept off the camera, with none coming in from outside it,
   so the density was lower within r of each edge. Seeded runs differ from 0.7.2.
-- The `params.σ_psf` value is used directly for lateral uncertainty (σx, σy) in both 2D and 3D.
-- For 3D simulations, the axial uncertainty (σz) is scaled by a factor of 3 (i.e., σz = 3 * σ_psf).
+- The uncertainty of a localization is a PSF width over the square root of the photons detected: `params.σ_psf` for x and y,
+  in 2D and 3D, and `3 * params.σ_psf` for z (see `apply_noise`).
 - If `starting_conditions` is provided, it will be used instead of generating patterns, and labeling is not applied.
   Empty inputs return empty results, using the declared fit dimensionality when available,
   otherwise `params.ndims`.
@@ -323,13 +322,16 @@ function simulate(params::StaticSMLMConfig;
         smld_true=smld_true,
         smld_model=smld_model,
         n_patterns=n_patterns,
-        n_emitters=length(smld_true.emitters),
+        n_emitters=_n_molecules(smld_true.emitters),
         n_localizations=length(smld_noisy.emitters),
         n_frames=params.nframes
     )
 
     return smld_noisy, info
 end
+
+# The number of molecules in records, as `kinetic_model` tells them apart: a record with track_id 0 is one of its own. Internal.
+_n_molecules(es) = count(e -> e.track_id == 0, es) + length(Set(e.track_id for e in es if e.track_id != 0))
 
 # The largest distance of a pattern's binding sites from its center, the point uniform2D and
 # uniform3D place it at and rotate it about (0 for a point pattern). A 3D pattern is rotated in

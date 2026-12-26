@@ -172,6 +172,8 @@ have both frame number and timestamp information, and a SimInfo.
   - A Vector of diffusing emitters keeps each emitter's own `photons`, gets fresh D draws,
     and is deduplicated to the latest record per track_id (with a warning) if track_ids
     repeat.
+  - Molecules of several datasets, as in the joined end states of independent runs, would pair with each other: they
+    throw `ArgumentError` unless `r_react = 0`. Run each dataset by itself. Through 0.7.3 they paired.
   - An SMLD from `simulate` is deprecated (one warning per session) and removed in 0.8.0;
     pass `info.end_state` instead. It still resumes at the end state recovered from the
     records (`extract_end_state`) and carries each track's D and γ forward.
@@ -427,8 +429,9 @@ Internal, and kept through 0.7.
 - `state::Symbol=:monomer`: Initial state (:monomer or :dimer)
 
 # Returns
-- `Vector{<:AbstractDiffusingEmitter}`: Vector of diffusing emitters. An `Emitter2D` or `Emitter3D`, which has no
-  dataset or track_id, gets dataset 1 and a track_id above the largest in `emitters`, in input order.
+- `Vector{<:AbstractDiffusingEmitter}`: Vector of diffusing emitters, all of dataset 1: the datasets of a static run are
+  recordings of the same molecules, which start together. An `Emitter2D` or `Emitter3D`, which has no track_id, gets one
+  above the largest in `emitters`, in input order.
 
 # Example
 ```julia
@@ -455,7 +458,7 @@ function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, phot
                 photons,            # Photons
                 0.0,                # Initial timestamp
                 1,                  # Initial frame
-                has_id(e) ? e.dataset : 1,   # Dataset
+                1,                  # Dataset
                 track_id,           # ID
                 state,              # Initial state
                 nothing             # No partner initially
@@ -468,7 +471,7 @@ function convert_to_diffusing_emitters(emitters::Vector{<:AbstractEmitter}, phot
                 photons,            # Photons
                 0.0,                # Initial timestamp
                 1,                  # Initial frame
-                has_id(e) ? e.dataset : 1,   # Dataset
+                1,                  # Dataset
                 track_id,           # ID
                 state,              # Initial state
                 nothing             # No partner initially

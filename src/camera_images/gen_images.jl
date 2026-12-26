@@ -75,6 +75,7 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
         frames = 1:smld.n_frames
     end
 
+    isnan(bg) && throw(ArgumentError("the background bg is NaN"))
     _warn_noisy_positions((smld,))
 
     # The camera to render onto
@@ -134,16 +135,7 @@ function gen_images(smld::SMLD, psf::AbstractPSF;
 
     # Apply Poisson noise if requested
     if poisson_noise && !(camera_noise && camera isa SCMOSCamera)
-        # Loop through each pixel and apply Poisson noise
-        for i in eachindex(images)
-            # Apply Poisson noise directly
-            λ = max(images[i], 0.0)
-            if λ > 0.0
-                images[i] = Float64(rand(Poisson(λ)))
-            else
-                images[i] = 0.0
-            end
-        end
+        poisson_noise!(images)
     end
 
     # Apply camera noise if requested

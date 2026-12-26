@@ -133,6 +133,7 @@ end
 # `nothing`: each keeps its own) and how the rate was set (`rate_source`). Internal.
 function _start(state::DiffusionState, params::DiffusionSMLMConfig, γ, rate_source)
     es = state.emitters
+    _check_one_dataset(es, params)
     _check_state(es, state.monomer_D, state.monomer_class, state.dt)
     i = findfirst(e -> length(_coords(e)) != params.ndims, es)
     i === nothing || throw(ArgumentError(string(
@@ -167,6 +168,10 @@ function _start(smld::SMLD, params::DiffusionSMLMConfig, γ, rate_source)
     # Exact end state of the previous run, one emitter per track
     start_smld = _extract_end_state(smld)
     es = start_smld.emitters
+    # the records it starts from: parts of one continued run, joined as datasets, end in the last alone
+    records = smld isa BasicSMLD ? smld.emitters : es
+    last_frame = maximum(e -> e.frame, records; init=0)
+    _check_one_dataset([e for e in records if e.frame == last_frame], params)
     isempty(es) && error("Starting conditions contain no emitters")
     eltype(es) <: AbstractDiffusingEmitter ||
         error("Starting conditions must contain diffusing emitters")
@@ -187,6 +192,7 @@ end
 
 function _start(es::AbstractVector{<:AbstractDiffusingEmitter},
                 params::DiffusionSMLMConfig, γ, rate_source)
+    _check_one_dataset(es, params)      # before molecules numbered alike are taken for one
     ids = [e.track_id for e in es]
     if length(unique(ids)) != length(ids)
         @warn string("starting_conditions has repeated track_id values; deduplicated to ",
@@ -204,6 +210,14 @@ function _start(es::AbstractVector{<:AbstractDiffusingEmitter},
                [restamp(e; photons=γ_restamp * params.dt) for e in es]
     return (emitters=emitters, D=nothing, class=nothing, mix=nothing, sim_params=nothing,
             γ_restamp=γ_restamp, rate_source=γ === nothing ? "photons" : rate_source)
+end
+
+# Molecules of several datasets are of independent runs, and would pair with each other. Internal.
+function _check_one_dataset(es, params::DiffusionSMLMConfig)
+    params.r_react == 0 || allequal(e.dataset for e in es) || throw(ArgumentError(string(
+        "starting_conditions: the molecules are of several datasets, which are independent, and would pair with each other; ",
+        "start a run from each dataset by itself, or set r_react = 0")))
+    return nothing
 end
 
 # Molecules given as a vector or an SMLD against the config: a warning when their dimension is not `ndims` or

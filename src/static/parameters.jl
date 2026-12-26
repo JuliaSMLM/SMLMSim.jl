@@ -4,9 +4,10 @@
 Parameters for static SMLM simulation.
 
 # Fields
-- `density::Float64`: density in particles per square micron
+- `density::Float64`: density in patterns per square micron. The density of molecules is this times the binding sites of a pattern
+  and the fluorophores on a site
 - `σ_psf::Float64`: PSF width in microns
-- `minphotons::Int`: minimum photons for detection
+- `minphotons::Int`: photons a molecule must give in a frame to be localized there, counted before the camera's quantum efficiency
 - `ndatasets::Int`: number of datasets to simulate
 - `nframes::Int`: number of frames per dataset
 - `framerate::Float64`: frames per second
@@ -20,9 +21,9 @@ params = StaticSMLMConfig()
 
 # Custom parameters
 params = StaticSMLMConfig(
-    density = 2.0,              # 2 particles per μm²
+    density = 2.0,              # 2 patterns per μm²
     σ_psf = 0.15,         # 150nm PSF width
-    minphotons = 100,     # minimum photons for detection
+    minphotons = 100,     # photons a localization needs
     ndatasets = 5,        # 5 independent datasets
     nframes = 2000,       # 2000 frames per dataset
     framerate = 100.0,    # 100 frames per second
@@ -45,11 +46,11 @@ Base.@kwdef mutable struct StaticSMLMConfig <: SMLMSimParams
         density, σ_psf, minphotons, ndatasets, nframes, framerate, ndims, zrange
     )
         # Input validation
-        if density <= 0
+        if !(density > 0)
             throw(ArgumentError("Density must be positive"))
         end
         
-        if σ_psf <= 0
+        if !(σ_psf > 0)
             throw(ArgumentError("PSF width (σ_psf) must be positive"))
         end
         
@@ -65,7 +66,7 @@ Base.@kwdef mutable struct StaticSMLMConfig <: SMLMSimParams
             throw(ArgumentError("Number of frames must be positive"))
         end
         
-        if framerate <= 0
+        if !(framerate > 0)
             throw(ArgumentError("Frame rate must be positive"))
         end
         
@@ -73,7 +74,7 @@ Base.@kwdef mutable struct StaticSMLMConfig <: SMLMSimParams
             throw(ArgumentError("Number of dimensions must be 2 or 3"))
         end
         
-        if length(zrange) != 2 || zrange[1] >= zrange[2]
+        if length(zrange) != 2 || !(zrange[1] < zrange[2])
             throw(ArgumentError("zrange must be a vector of two values [min_z, max_z] where min_z < max_z"))
         end
         
@@ -83,7 +84,7 @@ end
 
 function Base.show(io::IO, params::StaticSMLMConfig)
     println(io, "StaticSMLMConfig:")
-    println(io, "  density    = $(params.density) particles/μm²")
+    println(io, "  density    = $(params.density) patterns/μm²")
     println(io, "  σ_psf     = $(params.σ_psf) μm")
     println(io, "  minphotons = $(params.minphotons)")
     println(io, "  ndatasets = $(params.ndatasets)")
@@ -95,7 +96,7 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", params::StaticSMLMConfig)
     println(io, "StaticSMLMConfig:")
-    println(io, "  Density           = $(params.density) particles/μm²")
+    println(io, "  Density           = $(params.density) patterns/μm²")
     println(io, "  PSF width (σ)     = $(params.σ_psf) μm ($(params.σ_psf*1000) nm)")
     println(io, "  Min photons       = $(params.minphotons)")
     println(io, "  Datasets          = $(params.ndatasets)")

@@ -26,6 +26,10 @@ A Continuous Time Markov Chain representation storing the full trajectory of sta
 The `states` and `transition_times` vectors have the same length, with each entry in `states[i]`
 representing the state entered at time `transition_times[i]`. The system remains in `states[i]` 
 until time `transition_times[i+1]`.
+
+The last entry lies past `simulation_time`, unless the chain reached a state it never leaves: it closes the interval in
+which the chain ends. So count transitions with `transition_times[i] <= simulation_time`, and take the final state from
+`get_state(ctmc, ctmc.simulation_time)`, not from `states[end]`. Through 0.7.3 the printed text counted that last entry as well.
 """
 mutable struct CTMC{T<:AbstractFloat,U<:Int}
     simulation_time::T
@@ -33,21 +37,24 @@ mutable struct CTMC{T<:AbstractFloat,U<:Int}
     states::Vector{U}
 end
 
+# The transitions up to the end of the simulation; the arrays hold one more, past it. Internal.
+_n_transitions(ctmc::CTMC) = max(searchsortedlast(ctmc.transition_times, ctmc.simulation_time), 1) - 1
+
 function Base.show(io::IO, ctmc::CTMC)
-    num_transitions = length(ctmc.states) - 1
+    num_transitions = _n_transitions(ctmc)
     print(io, "CTMC(time=$(round(ctmc.simulation_time, digits=2)), $(num_transitions) transitions)")
 end
 
 function Base.show(io::IO, ::MIME"text/plain", ctmc::CTMC)
-    num_transitions = length(ctmc.states) - 1
-    unique_states = length(Set(ctmc.states))
+    num_transitions = _n_transitions(ctmc)
+    unique_states = length(Set(ctmc.states[1:num_transitions+1]))
     
     println(io, "CTMC (Continuous Time Markov Chain):")
     println(io, "  Simulation time: $(ctmc.simulation_time)")
     println(io, "  Number of transitions: $(num_transitions)")
     println(io, "  Number of unique states: $(unique_states)")
     println(io, "  Initial state: $(ctmc.states[1])")
-    println(io, "  Final state: $(ctmc.states[end])")
+    println(io, "  Final state: $(ctmc.states[num_transitions+1])")
     
     # Show detailed transition information if there are not too many
     if num_transitions <= 10
@@ -69,8 +76,8 @@ Construct a Continuous Time Markov Chain simulation from a rate matrix.
 The rates and the time are converted to the floating point type they promote to, which is
 the `T` of the result: Float32 rates with a Float64 time give a `CTMC{Float64}`, Float32
 rates with a Float32 time a `CTMC{Float32}`. Through 0.7.3 rates and time had to be of one
-floating point type. An `ArgumentError` is thrown for a non-square matrix, a state outside
-`1:size(q, 1)`, number types with no common floating point type, or a finite value that
+floating point type. An `ArgumentError` is thrown for a non-square matrix, a negative or NaN rate between two
+states, a state outside `1:size(q, 1)`, number types with no common floating point type, or a finite value that
 does not fit in that type.
 
 # Arguments
@@ -96,10 +103,23 @@ function CTMC(q::AbstractMatrix{<:Real}, simulation_time::Real, state1::Integer)
     1 <= state1 <= size(q, 1) ||
         throw(ArgumentError("Initial state must be between 1 and size(q,1)"))
     T = _rate_float_type(q, simulation_time)
+    _check_rates(q)
     _rows_sum_to_zero(q) ||
         @warn "Rate matrix rows should sum to zero; matrix may not represent a valid CTMC"
     return _ctmc(_rate_matrix(q, T), _in_float_type(T, simulation_time, "simulation_time"),
                  Int(state1))
+end
+
+# Refuse a rate matrix with a rate between two states that is negative or NaN. A rate that is 0 but for rounding, as one left over
+# from a difference or from the logarithm of a matrix, passes: its error grows with the rates and with their number type. Internal.
+function _check_rates(q::AbstractMatrix{<:Real})
+    size_of(x) = isnan(x) ? 0.0 : abs(Float64(x))
+    for (i, row) in enumerate(eachrow(q)), (j, rate) in enumerate(row)
+        (i == j ? !isnan(rate) : rate >= 0) && continue
+        i != j && rate isa AbstractFloat && rate >= -sqrt(eps(typeof(rate))) * maximum(size_of, q) && continue
+        throw(ArgumentError("the rate from state $i to state $j is $rate; a rate must not be negative or NaN"))
+    end
+    return nothing
 end
 
 # Whether each row of a rate matrix sums to zero, to within the rounding of its entries: one unit in the

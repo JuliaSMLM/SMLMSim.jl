@@ -20,8 +20,11 @@ Metadata and intermediate results from simulation functions.
   true position, frames too dim to localize included; make images from it (static simulation only)
 - `n_patterns::Int`: Number of spatial patterns: for the static simulation, those with a binding
   site on the camera, counted before labeling
-- `n_emitters::Int`: Total emitters simulated
-- `n_localizations::Int`: Total localizations generated
+- `n_emitters::Int`: Number of molecules simulated. Through 0.7.3 a static run from `starting_conditions` counted
+  every record of a molecule
+- `n_localizations::Int`: Number of records in the first output. For a static run these are the localizations; for a
+  diffusion run, every molecule in every recorded step of every frame, `smld.metadata["n_substeps"]` in a frame,
+  whether it gives light or not
 - `n_frames::Int`: Number of frames in simulation
 - `end_state`: Where a diffusion run ended, a `DiffusionState` to pass back as
   `starting_conditions` to continue it exactly (diffusion simulation only; `nothing`
