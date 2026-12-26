@@ -45,7 +45,7 @@ nmer = Nmer2D(; n=6, d=0.2)
 ```
 
 Setting `n` or `d` places the molecules on the circle again, unless you have changed their coordinates or rotated them.
-Through 0.7.4 they always stayed where they were.
+Through 0.7.3 they always stayed where they were.
 """
 mutable struct Nmer2D <: Pattern2D
     n::Int
@@ -101,7 +101,7 @@ nmer = Nmer3D(; n=6, d=0.2)
 ```
 
 Setting `n` or `d` places the molecules on the circle again, unless you have changed their coordinates or rotated them.
-Through 0.7.4 they always stayed where they were.
+Through 0.7.3 they always stayed where they were.
 """
 mutable struct Nmer3D <: Pattern3D
     n::Int
@@ -338,7 +338,7 @@ ruler = Nanoruler2D(; n=5, spacing=0.05)
 ```
 
 Setting `n` or `spacing` places the marks again, unless you have changed their coordinates or rotated them.
-Through 0.7.4 they always stayed where they were.
+Through 0.7.3 they always stayed where they were.
 """
 mutable struct Nanoruler2D <: Pattern2D
     n::Int
@@ -401,7 +401,7 @@ ruler = Nanoruler3D(; n=5, spacing=0.05)
 ```
 
 Setting `n` or `spacing` places the marks again, unless you have changed their coordinates or rotated them.
-Through 0.7.4 they always stayed where they were.
+Through 0.7.3 they always stayed where they were.
 """
 mutable struct Nanoruler3D <: Pattern3D
     n::Int

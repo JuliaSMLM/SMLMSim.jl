@@ -29,7 +29,7 @@ until time `transition_times[i+1]`.
 
 The last entry lies past `simulation_time`, unless the chain reached a state it never leaves: it closes the interval in
 which the chain ends. So count transitions with `transition_times[i] <= simulation_time`, and take the final state from
-`get_state(ctmc, ctmc.simulation_time)`, not from `states[end]`. Through 0.7.4 the printed text counted that last entry as well.
+`get_state(ctmc, ctmc.simulation_time)`, not from `states[end]`. Through 0.7.3 the printed text counted that last entry as well.
 """
 mutable struct CTMC{T<:AbstractFloat,U<:Int}
     simulation_time::T
@@ -77,7 +77,7 @@ The rates and the time are converted to the floating point type they promote to,
 the `T` of the result: Float32 rates with a Float64 time give a `CTMC{Float64}`, Float32
 rates with a Float32 time a `CTMC{Float32}`. Through 0.7.3 rates and time had to be of one
 floating point type. An `ArgumentError` is thrown for a non-square matrix, a negative or NaN rate between two
-states (through 0.7.4 it was taken as 0), a state outside `1:size(q, 1)`, number types with no common floating point type, or a finite value that
+states (through 0.7.3 it was taken as 0), a state outside `1:size(q, 1)`, number types with no common floating point type, or a finite value that
 does not fit in that type.
 
 # Arguments

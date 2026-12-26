@@ -48,8 +48,8 @@ photons = intensity_trace(fluor, 1000, 10.0; burn_in=5.0)
 - burn_in is useful for models with photobleaching to simulate pre-illumination
 - Through 0.7.3 a bleached molecule could hang when the final frame end rounded past the
   CTMC's end time. A state with no transition left now holds through the frame end.
-- A Float32 `framerate` or `burn_in` is converted to Float64. Through 0.7.4 a Float32 frame rate gave the frames slightly
-  unequal lengths, and `kinetic_model` lost frames whose photons fell just below its threshold.
+- A Float32 `framerate` or `burn_in` is converted to Float64. Through 0.7.3 a Float32 frame rate gave the frames slightly
+  unequal lengths, and at any frame rate `kinetic_model` lost frames that held exactly its threshold.
 - The rate matrix and simulation time are promoted to a common floating point type when
   building the chain. Through 0.7.3 a Float32 rate matrix with a Float64 time failed with a
   method error. Float64 simulations keep the same random draws and photon counts.
@@ -422,7 +422,7 @@ Calculate the equilibrium probability distribution for a CTMC rate matrix.
 # Details
 For a rate matrix Q, the equilibrium distribution π satisfies π·Q = 0 subject to Σπ = 1.
 This function solves the linear system directly to find the equilibrium distribution. The exit rates are the sums of the other
-rates of each row, whatever the diagonal holds. Through 0.7.4 the diagonal was used as given: in Float32, beside a rate 10^7 times
+rates of each row, whatever the diagonal holds. Through 0.7.3 the diagonal was used as given: in Float32, beside a rate 10^7 times
 faster, a slow rate was lost in it and the result was wrong.
 """
 function compute_equilibrium_distribution(q::Matrix{<:AbstractFloat})

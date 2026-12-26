@@ -16,7 +16,7 @@ Defines a fluorophore with photophysical properties.
 Positional construction preserves the floating point types. `intensity_trace` promotes the
 rate matrix and simulation time to a common floating point type when building the chain.
 Through 0.7.3 a Float32 rate matrix with a Float64 time failed with a method error.
-A negative or NaN rate between two states throws `ArgumentError`; through 0.7.4 it was taken as 0.
+A negative or NaN rate between two states throws `ArgumentError`; through 0.7.3 it was taken as 0.
 
 # Fields
 - `γ::AbstractFloat`: Photon emission rate in Hz. Default: 1e5

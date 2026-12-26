@@ -1,4 +1,4 @@
-# Inputs that gave a wrong result without a sign through 0.7.4 and are refused or handled now, what `SimInfo` and a chain count, and
+# Inputs that gave a wrong result without a sign through 0.7.3 and are refused or handled now, what `SimInfo` and a chain count, and
 # examples of the documentation that showed something else than their text says
 using SMLMSim, MicroscopePSFs, Random, Statistics, Test
 
