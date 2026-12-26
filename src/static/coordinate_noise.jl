@@ -11,7 +11,8 @@ _detected(photons, x, y, σx, σy, camera::AbstractCamera) = photons
 _detected(photons, x, y, σx, σy, camera::SCMOSCamera) =
     convert(typeof(photons), photons * _image_qe(camera.qe, x, y, σx, σy, camera))
 
-# The quantum efficiency for the image of a molecule, a Gaussian. For a map, the mean over the pixels the image falls on
+# The quantum efficiency for the image of a molecule, a Gaussian. For a map, the mean over the pixels the image falls on; a pixel
+# of NaN, as maps mark dead ones, detects nothing, as in an image
 _image_qe(qe::Real, x, y, σx, σy, camera) = qe
 function _image_qe(qe::AbstractMatrix, x, y, σx, σy, camera)
     rows, wy = _pixel_weights(camera.pixel_edges_y, y, σy)
@@ -19,7 +20,7 @@ function _image_qe(qe::AbstractMatrix, x, y, σx, σy, camera)
     detected = light = 0.0
     for (j, col) in enumerate(cols), (i, row) in enumerate(rows)
         light += wy[i] * wx[j]
-        detected += wy[i] * wx[j] * qe[row, col]
+        detected += wy[i] * wx[j] * (isnan(qe[row, col]) ? 0.0 : qe[row, col])
     end
     return detected / light
 end
@@ -75,6 +76,8 @@ Add localization uncertainty to 2D emitter positions based on photon counts.
 
 The error on each axis is `σ_psf / sqrt(N)`, with `N` the photoelectrons detected: the record's photons times the quantum
 efficiency of an `SCMOSCamera` (for a map of it, its mean over the molecule's image). Other cameras detect every photon.
+A pixel of NaN in the map detects nothing. A map that does not have the camera's size throws `DimensionMismatch`; photons, a
+threshold or a quantum efficiency of NaN throw `ArgumentError`.
 Through 0.7.3 `N` was the photons before the camera, so the error was too small by the square root of the quantum efficiency.
 
 # Arguments
@@ -163,6 +166,7 @@ end
 function _localize(smld::BasicSMLD, σ_psf, minphotons, camera)
     new_emitters = similar(smld.emitters, 0)
     isnan(minphotons) && throw(ArgumentError("minphotons is NaN"))
+    camera isa SCMOSCamera && _check_map_size(camera.qe, :qe, (length(camera.pixel_edges_y) - 1, length(camera.pixel_edges_x) - 1), "the camera")
 
     for emitter in smld.emitters
         isnan(emitter.photons) && throw(ArgumentError("the photons of an emitter are NaN (track_id $(emitter.track_id), frame $(emitter.frame))"))
@@ -173,6 +177,7 @@ function _localize(smld::BasicSMLD, σ_psf, minphotons, camera)
 
         # Without a photoelectron there is no localization
         detected = _detected(emitter.photons, emitter.x, emitter.y, σ_psf[1], σ_psf[min(2, end)], camera)
+        isnan(detected) && throw(ArgumentError("the photons detected are NaN: check the camera's qe and the emitter's position (track_id $(emitter.track_id), frame $(emitter.frame))"))
         detected > 0 || continue
 
         # Add noise to coordinates and get uncertainty values

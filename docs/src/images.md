@@ -86,7 +86,7 @@ images, img_info = gen_images(info.smld_model, psf; camera=camera)
 `img_info.n_photons_total` counts the light of every molecule in the frames, that which misses the camera included.
 
 The localizations have the error of the run's camera, not of the image's: for an image on an sCMOS camera, simulate on a larger
-`SCMOSCamera` of the same `qe`. They and `info.smld_model` then hold molecules that are not in the image. Drop them before counting what an
+`SCMOSCamera` of the same `qe` (a map of it has to cover the larger camera). They and `info.smld_model` then hold molecules that are not in the image. Drop them before counting what an
 analysis of the image missed:
 
 ```julia
@@ -277,9 +277,12 @@ camera_scmos = SCMOSCamera(
     0.95  # Uniform quantum efficiency (could also be a matrix)
 )
 
-# Generate images with realistic spatial artifacts (offset gradient, readnoise stripes, etc.),
-# on this camera and not the one of the simulation
-images, img_info = gen_images(info.smld_model, psf; camera=camera_scmos, bg=10.0, camera_noise=true)
+# Simulate on this camera, whose quantum efficiency sets the error of the localizations
+params = StaticSMLMConfig(density=1.0, σ_psf=0.13, nframes=100, ndatasets=1)
+smld_noisy, info = simulate(params; camera=camera_scmos)
+
+# Generate images with realistic spatial artifacts (offset gradient, readnoise stripes, etc.)
+images, img_info = gen_images(info.smld_model, psf; bg=10.0, camera_noise=true)
 ```
 
 This creates realistic spatial artifacts visible in the images, including:
@@ -305,7 +308,7 @@ noise = LineNoise(
     neighbor=0.2,        # correlation between lines next to each other (default 0)
     dims=2               # lines run along x, the rows of the image (default); 1: along y
 )
-images, img_info = gen_images(info.smld_model, psf; camera=camera_scmos, bg=10.0, camera_noise=true, line_noise=noise)
+images, img_info = gen_images(info.smld_model, psf; bg=10.0, camera_noise=true, line_noise=noise)
 ```
 
 The offset is Gaussian. Two pixels ``d`` apart on one line have the covariance ``\mathrm{sd}^2 e^{-d/L}``, with ``L`` the

@@ -178,7 +178,7 @@ Apply realistic sCMOS camera noise model to an image.
 - `image::AbstractMatrix{T}`: Input image with values representing photon counts
 - `camera::SCMOSCamera`: sCMOS camera with calibration parameters (offset, gain, readnoise, qe). When one of them is a map, the
   image must have the map's size, else `DimensionMismatch`: for a part of the sensor, give a camera with that part of the maps.
-  Through 0.7.3 a smaller image got the calibration of the sensor's first corner
+  Through 0.7.3 a smaller image got the calibration of the sensor's first corner. A pixel whose qe is NaN detects nothing
 
 # Keyword arguments
 - `line_noise::Union{Nothing,LineNoise}=nothing`: noise shared by the pixels of a line, see [`LineNoise`](@ref)
@@ -247,9 +247,7 @@ function scmos_noise!(image::AbstractMatrix{T}, camera::SCMOSCamera;
                       line_noise::Union{Nothing,LineNoise}=nothing) where T<:Real
     height, width = size(image)
     for name in (:offset, :gain, :readnoise, :qe)
-        value = getfield(camera, name)
-        value isa Number || size(value) == size(image) || throw(DimensionMismatch(string("the camera's $name is a map of $(join(size(value), " × ")) ",
-            "pixels and the image has $(join(size(image), " × ")); for a part of the sensor, give a camera with that part of its maps")))
+        _check_map_size(getfield(camera, name), name, size(image), "the image")
     end
     _check_no_nan(image)
 

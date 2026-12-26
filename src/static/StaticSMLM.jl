@@ -21,7 +21,7 @@ using Distributions
 
 # Import directly from Core module instead of main package
 import ..Core: Pattern, Pattern2D, Pattern3D, uniform2D, uniform3D
-import ..Core: Molecule, GenericFluor, kinetic_model, _check_brightness, _reaches
+import ..Core: Molecule, GenericFluor, kinetic_model, _check_brightness, _reaches, _check_map_size
 import ..Core: Nmer2D, Nmer3D, Line2D, Line3D
 import ..Core: SMLMSimParams
 import ..Core: AbstractLabeling, FixedLabeling, PoissonLabeling, BinomialLabeling

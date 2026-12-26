@@ -250,7 +250,7 @@ images_ideal, _ = gen_images(smld_ideal, psf, bg=10.0, poisson_noise=true)
 # Compare statistics
 println("sCMOS: mean=$(round(mean(images_scmos), digits=1)) ADU, std=$(round(std(images_scmos), digits=1))")
 println("Ideal: mean=$(round(mean(images_ideal), digits=1)) photons, std=$(round(std(images_ideal), digits=1))")
-# This sCMOS camera has the default offset 0 and gain 1; give it offset, gain and readnoise, as numbers or maps, for those of yours
+# This sCMOS camera has the default offset 0, gain 1 and quantum efficiency qe 1; give it offset, gain, readnoise and qe, as numbers or maps, for those of yours
 ```
 
 ## Further Information

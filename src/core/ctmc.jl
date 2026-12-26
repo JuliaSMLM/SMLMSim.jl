@@ -77,7 +77,7 @@ The rates and the time are converted to the floating point type they promote to,
 the `T` of the result: Float32 rates with a Float64 time give a `CTMC{Float64}`, Float32
 rates with a Float32 time a `CTMC{Float32}`. Through 0.7.3 rates and time had to be of one
 floating point type. An `ArgumentError` is thrown for a non-square matrix, a negative or NaN rate between two
-states (through 0.7.3 it was taken as 0), a state outside `1:size(q, 1)`, number types with no common floating point type, or a finite value that
+states, a state outside `1:size(q, 1)`, number types with no common floating point type, or a finite value that
 does not fit in that type.
 
 # Arguments

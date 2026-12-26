@@ -92,12 +92,23 @@ end
     # One dead pixel under the molecule does not matter much; where nothing is detected there is no localization
     dead = fill(0.8, 24, 32); dead[12, 15] = 0.0
     @test 0.13 / sqrt(200 * 0.8) < sigma(spot(1.45, 1.15), camera(dead)) < 0.13 / sqrt(200 * 0.6)
+    # A dead pixel may be marked by NaN: it detects nothing, for localizations as in images
+    marked = replace(dead, 0.0 => NaN)
+    @test sigma(spot(1.45, 1.15), camera(marked)) == sigma(spot(1.45, 1.15), camera(dead))
+    @test isequal(map((dead, marked)) do qe; Random.seed!(6); scmos_noise(fill(50.0, 24, 32), camera(qe)); end...)
     blind = [j <= 16 ? 0.8 : 0.0 for i in 1:24, j in 1:32]
     @test [n.frame for n in apply_noise(data([spot(2.5, 1.2; frame=1), spot(0.8, 1.2; frame=2)], camera(blind)), 0.13).emitters] == [2]
     # Off the camera the nearest pixels count, and a PSF of width 0 is the pixel under the molecule
     @test sigma(spot(-0.5, 1.2), camera(step)) ≈ 0.13 / sqrt(200 * 0.9)
     @test sigma(spot(9.0, -9.0), camera(step)) ≈ 0.13 / sqrt(200 * 0.3)
     @test SMLMSim.StaticSMLM._image_qe(step, 1.55, 0.0, 0.0, 0.0, camera(step)) == 0.9
+    # A map of another size, which this constructor lets pass, would be read at the wrong pixels
+    for n in ((48, 64), (32, 24), (12, 16))
+        other = SCMOSCamera(EDGES, collect(0.0:0.1:2.4), 0.0, 1.0, 0.0, fill(0.8, n))
+        @test_throws "qe is a map of $(n[1]) × $(n[2]) pixels and the camera has 24 × 32" apply_noise(data([e], other), 0.13)
+    end
+    @test_throws "photons detected are NaN" sigma(e, camera(NaN))
+    @test_throws "photons detected are NaN" sigma(spot(NaN, 1.2), camera(step))
 end
 
 @testset "simulate uses the camera it is given" begin

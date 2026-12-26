@@ -377,6 +377,14 @@ end
 # of a whole frame are a sum over blinks and round to either side of γ / framerate. Internal.
 _reaches(photons, minphotons) = photons >= minphotons * (1 - 1e-9)
 
+# Refuse a camera calibration that is a map of another size than the pixels it is used for (`what`, of size `dims`): it would be
+# read at the wrong pixels. A number holds for any size. Internal.
+function _check_map_size(calibration, name, dims, what)
+    calibration isa Number || size(calibration) == dims || throw(DimensionMismatch(string("the camera's $name is a map of ",
+        "$(join(size(calibration), " × ")) pixels and $what has $(join(dims, " × ")); for a part of the sensor, give a camera with that part of its maps")))
+    return nothing
+end
+
 # Checks for kinetic_model's and static simulate's `brightness` keyword. Internal.
 function _check_brightness(brightness, f::Molecule)
     brightness === nothing && return nothing
